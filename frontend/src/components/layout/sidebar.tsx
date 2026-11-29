@@ -284,14 +284,16 @@ export function Sidebar() {
           >
             <Search className="h-3.5 w-3.5" strokeWidth={1.5} />
           </button>
-          <button
-            type="button"
-            title="New issue (C)"
-            onClick={() => openCreateIssue()}
-            className="flex h-6 w-6 items-center justify-center rounded-[var(--radius)] text-[var(--text-4)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-2)] transition-colors duration-100 ease-out cursor-pointer"
-          >
-            <SquarePen className="h-3.5 w-3.5" strokeWidth={1.5} />
-          </button>
+          {activeWorkspace?.role !== "GUEST" && (
+            <button
+              type="button"
+              title="New issue (C)"
+              onClick={() => openCreateIssue()}
+              className="flex h-6 w-6 items-center justify-center rounded-[var(--radius)] text-[var(--text-4)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-2)] transition-colors duration-100 ease-out cursor-pointer"
+            >
+              <SquarePen className="h-3.5 w-3.5" strokeWidth={1.5} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -432,17 +434,19 @@ export function Sidebar() {
                 }`}
               />
             </button>
-            <button
-              type="button"
-              title="Create team"
-              onClick={() => {
-                setTeamsOpen(true);
-                setIsCreatingTeam((v) => !v);
-              }}
-              className="flex h-5 w-5 items-center justify-center rounded text-[var(--text-4)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-2)] cursor-pointer"
-            >
-              <Plus className="h-3 w-3" strokeWidth={1.75} />
-            </button>
+            {activeWorkspace?.role === "ADMIN" && (
+              <button
+                type="button"
+                title="Create team"
+                onClick={() => {
+                  setTeamsOpen(true);
+                  setIsCreatingTeam((v) => !v);
+                }}
+                className="flex h-5 w-5 items-center justify-center rounded text-[var(--text-4)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-2)] cursor-pointer"
+              >
+                <Plus className="h-3 w-3" strokeWidth={1.75} />
+              </button>
+            )}
           </div>
 
           {teamsOpen && (

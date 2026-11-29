@@ -1,5 +1,6 @@
 import { ApiErrorResponse } from "@/types/auth.types";
 import { ENDPOINTS } from "@/lib/endpoints";
+import { getActiveSocketId } from "@/lib/socket";
 import { useAuthStore } from "@/store/useAuthStore";
 
 interface RequestOptions extends RequestInit {
@@ -61,11 +62,13 @@ function shouldAttemptRefresh(url: string, status: number, hasRetried?: boolean)
 export async function apiClient<T>(url: string, options: RequestOptions = {}): Promise<T> {
   const { data, headers, _retry, ...rest } = options;
 
+  const socketId = getActiveSocketId();
   const config: RequestInit = {
     ...rest,
     credentials: "include", // Ensures HttpOnly cookies are passed
     headers: {
       "Content-Type": "application/json",
+      ...(socketId ? { "x-socket-id": socketId } : {}),
       ...headers,
     },
   };

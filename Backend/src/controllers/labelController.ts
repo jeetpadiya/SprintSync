@@ -1,8 +1,9 @@
 import { Response } from "express";
 import { eq } from "drizzle-orm";
 import { db } from "../db/db.js";
-import { labels, workspaceMembers } from "../db/schema.js";
+import { labels } from "../db/schema.js";
 import { AuthRequest } from "../middleware/authMiddleware.js";
+import { resolveWorkspaceAccess } from "../utils/rbac.js";
 
 const DEFAULT_LABELS = [
   { name: "Bug", color: "#eb5757" },
@@ -27,32 +28,30 @@ export const getLabels = async (
       });
     }
 
-    let workspaceId = req.query.workspaceId as string | undefined;
-
-    if (!workspaceId) {
-      const [membership] = await db
-        .select({ workspaceId: workspaceMembers.workspaceId })
-        .from(workspaceMembers)
-        .where(eq(workspaceMembers.userId, req.user.id))
-        .limit(1);
-
-      if (!membership) {
-        return res.status(200).json({ success: true, labels: [] });
-      }
-      workspaceId = membership.workspaceId;
+    const access = await resolveWorkspaceAccess(
+      req.user.id,
+      typeof req.query.workspaceId === "string"
+        ? req.query.workspaceId
+        : undefined,
+      res,
+      { allowEmptyIfNoWorkspace: true }
+    );
+    if (!access) return;
+    if (!access.workspaceId) {
+      return res.status(200).json({ success: true, labels: [] });
     }
 
     let labelList = await db
       .select()
       .from(labels)
-      .where(eq(labels.workspaceId, workspaceId));
+      .where(eq(labels.workspaceId, access.workspaceId));
 
-    if (labelList.length === 0) {
+    if (labelList.length === 0 && access.role !== "GUEST") {
       const inserted = await db
         .insert(labels)
         .values(
           DEFAULT_LABELS.map((l) => ({
-            workspaceId: workspaceId!,
+            workspaceId: access.workspaceId!,
             name: l.name,
             color: l.color,
           }))

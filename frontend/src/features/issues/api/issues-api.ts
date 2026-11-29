@@ -10,6 +10,8 @@ import {
   Label,
   IssueRelation,
   IssueRelationType,
+  IssueComment,
+  IssueActivity,
 } from "@/types/issue.types";
 
 export const issuesApi = {
@@ -152,5 +154,60 @@ export const issuesApi = {
     return apiClient<{ success: boolean; labels: Label[] }>(url, {
       method: "GET",
     });
+  },
+
+  getIssueTimeline: (
+    issueId: string
+  ): Promise<{
+    success: boolean;
+    comments: IssueComment[];
+    activities: IssueActivity[];
+  }> => {
+    return apiClient<{
+      success: boolean;
+      comments: IssueComment[];
+      activities: IssueActivity[];
+    }>(`${ENDPOINTS.ISSUES}/${issueId}/comments`, {
+      method: "GET",
+    });
+  },
+
+  createComment: (
+    issueId: string,
+    body: string
+  ): Promise<{ success: boolean; comment: IssueComment }> => {
+    return apiClient<{ success: boolean; comment: IssueComment }>(
+      `${ENDPOINTS.ISSUES}/${issueId}/comments`,
+      {
+        method: "POST",
+        data: { body },
+      }
+    );
+  },
+
+  updateComment: (
+    issueId: string,
+    commentId: string,
+    body: string
+  ): Promise<{ success: boolean; comment: IssueComment }> => {
+    return apiClient<{ success: boolean; comment: IssueComment }>(
+      `${ENDPOINTS.ISSUES}/${issueId}/comments/${commentId}`,
+      {
+        method: "PATCH",
+        data: { body },
+      }
+    );
+  },
+
+  deleteComment: (
+    issueId: string,
+    commentId: string
+  ): Promise<{ success: boolean; message: string }> => {
+    return apiClient<{ success: boolean; message: string }>(
+      `${ENDPOINTS.ISSUES}/${issueId}/comments/${commentId}`,
+      {
+        method: "DELETE",
+      }
+    );
   },
 };

@@ -8,6 +8,7 @@ import {
   labels,
   issueLabels,
   issueRelations,
+  issuePullRequests,
   workspaceMembers,
 } from "../db/schema.js";
 import { AuthRequest } from "../middleware/authMiddleware.js";
@@ -16,6 +17,14 @@ import {
   updateIssueSchema,
   createIssueRelationSchema,
 } from "../utils/issueSchemas.js";
+import { emitWorkspaceEvent, getSourceSocketId } from "../socket.js";
+import { recordIssueActivities } from "./commentController.js";
+import {
+  WORKSPACE_WRITE_ROLES,
+  assertWorkspaceRole,
+  resolveWorkspaceAccess,
+  uuidSchema,
+} from "../utils/rbac.js";
 
 const invertRelationType = (type: string): string => {
   if (type === "BLOCKS") return "BLOCKED_BY";
@@ -51,20 +60,19 @@ export const getIssues = async (
       workspaceId: queryWorkspaceId,
     } = req.query;
 
-    // Resolve workspace ID
-    let workspaceId = queryWorkspaceId as string | undefined;
-    if (!workspaceId) {
-      const [membership] = await db
-        .select({ workspaceId: workspaceMembers.workspaceId })
-        .from(workspaceMembers)
-        .where(eq(workspaceMembers.userId, req.user.id))
-        .limit(1);
+    // Resolve and authorize workspace access
+    const access = await resolveWorkspaceAccess(
+      req.user.id,
+      typeof queryWorkspaceId === "string" ? queryWorkspaceId : undefined,
+      res,
+      { allowEmptyIfNoWorkspace: true }
+    );
+    if (!access) return;
 
-      if (!membership) {
-        return res.status(200).json({ success: true, issues: [] });
-      }
-      workspaceId = membership.workspaceId;
+    if (!access.workspaceId) {
+      return res.status(200).json({ success: true, issues: [] });
     }
+    const workspaceId = access.workspaceId;
 
     const conditions = [eq(issues.workspaceId, workspaceId)];
 
@@ -201,9 +209,9 @@ export const getIssueById = async (
     }
 
     const { id } = req.params;
-    if (!id || typeof id !== "string") {
+    if (!id || typeof id !== "string" || !uuidSchema.safeParse(id).success) {
       return res.status(400).json({
-        error: "Issue ID is required",
+        error: "Valid issue ID is required",
         code: "INVALID_ID",
       });
     }
@@ -211,6 +219,7 @@ export const getIssueById = async (
     const [issue] = await db
       .select({
         id: issues.id,
+        workspaceId: issues.workspaceId,
         number: issues.number,
         identifier: issues.identifier,
         title: issues.title,
@@ -245,6 +254,13 @@ export const getIssueById = async (
         code: "ISSUE_NOT_FOUND",
       });
     }
+
+    const accessRole = await assertWorkspaceRole(
+      req.user.id,
+      issue.workspaceId,
+      res
+    );
+    if (!accessRole) return;
 
     const labelsData = await db
       .select({
@@ -342,6 +358,23 @@ export const getIssueById = async (
       })
       .filter(Boolean);
 
+    const pullRequests = await db
+      .select({
+        id: issuePullRequests.id,
+        repoFullName: issuePullRequests.repoFullName,
+        prNumber: issuePullRequests.prNumber,
+        title: issuePullRequests.title,
+        url: issuePullRequests.url,
+        branchName: issuePullRequests.branchName,
+        state: issuePullRequests.state,
+        authorLogin: issuePullRequests.authorLogin,
+        authorAvatarUrl: issuePullRequests.authorAvatarUrl,
+        updatedAt: issuePullRequests.updatedAt,
+      })
+      .from(issuePullRequests)
+      .where(eq(issuePullRequests.issueId, issue.id))
+      .orderBy(desc(issuePullRequests.updatedAt));
+
     return res.status(200).json({
       success: true,
       issue: {
@@ -363,6 +396,7 @@ export const getIssueById = async (
         parent: parentIssue,
         subIssues,
         relations: populatedRelations,
+        pullRequests,
       },
     });
   } catch (error) {
@@ -413,6 +447,28 @@ export const createIssue = async (
       dueDate,
       labelIds,
     } = parseResult.data;
+
+    // Verify team exists and caller has write permissions in its workspace BEFORE mutating counter
+    const [targetTeam] = await db
+      .select({ id: teams.id, workspaceId: teams.workspaceId })
+      .from(teams)
+      .where(eq(teams.id, teamId))
+      .limit(1);
+
+    if (!targetTeam) {
+      return res.status(404).json({
+        error: "Team not found",
+        code: "TEAM_NOT_FOUND",
+      });
+    }
+
+    const accessRole = await assertWorkspaceRole(
+      req.user.id,
+      targetTeam.workspaceId,
+      res,
+      WORKSPACE_WRITE_ROLES
+    );
+    if (!accessRole) return;
 
     // 1. Atomically increment team issue counter
     const [updatedTeam] = await db
@@ -504,18 +560,37 @@ export const createIssue = async (
       if (member) assigneeObj = member;
     }
 
+    const populatedNewIssue = {
+      ...newIssue,
+      team: {
+        id: updatedTeam.id,
+        key: updatedTeam.key,
+      },
+      assignee: assigneeObj,
+      labels: assignedLabels,
+    };
+
+    await recordIssueActivities([
+      {
+        issueId: newIssue.id,
+        actorId: req.user.id,
+        type: "CREATED",
+        metadata: { identifier: newIssue.identifier },
+      },
+    ]);
+
+    emitWorkspaceEvent(updatedTeam.workspaceId, "issue:created", {
+      workspaceId: updatedTeam.workspaceId,
+      teamId: updatedTeam.id,
+      issue: populatedNewIssue,
+      actorId: req.user.id,
+      sourceSocketId: getSourceSocketId(req),
+    });
+
     return res.status(201).json({
       success: true,
       message: "Issue created successfully",
-      issue: {
-        ...newIssue,
-        team: {
-          id: updatedTeam.id,
-          key: updatedTeam.key,
-        },
-        assignee: assigneeObj,
-        labels: assignedLabels,
-      },
+      issue: populatedNewIssue,
     });
   } catch (error) {
     console.error("Create issue error:", error);
@@ -568,6 +643,27 @@ export const updateIssue = async (
       });
     }
 
+    const [existingIssue] = await db
+      .select()
+      .from(issues)
+      .where(eq(issues.id, id))
+      .limit(1);
+
+    if (!existingIssue) {
+      return res.status(404).json({
+        error: "Issue not found",
+        code: "ISSUE_NOT_FOUND",
+      });
+    }
+
+    const accessRole = await assertWorkspaceRole(
+      req.user.id,
+      existingIssue.workspaceId,
+      res,
+      WORKSPACE_WRITE_ROLES
+    );
+    if (!accessRole) return;
+
     const updateFields: Record<string, any> = {
       updatedAt: new Date(),
     };
@@ -613,6 +709,112 @@ export const updateIssue = async (
       }
     }
 
+    const activityEntries: {
+      issueId: string;
+      actorId: string | null;
+      type: string;
+      metadata?: Record<string, unknown>;
+    }[] = [];
+
+    if (data.status !== undefined && data.status !== existingIssue.status) {
+      activityEntries.push({
+        issueId: id,
+        actorId: req.user.id,
+        type: "STATUS_CHANGED",
+        metadata: { from: existingIssue.status, to: data.status },
+      });
+    }
+    if (data.priority !== undefined && data.priority !== existingIssue.priority) {
+      activityEntries.push({
+        issueId: id,
+        actorId: req.user.id,
+        type: "PRIORITY_CHANGED",
+        metadata: { from: existingIssue.priority, to: data.priority },
+      });
+    }
+    if (
+      data.assigneeId !== undefined &&
+      data.assigneeId !== existingIssue.assigneeId
+    ) {
+      activityEntries.push({
+        issueId: id,
+        actorId: req.user.id,
+        type: "ASSIGNEE_CHANGED",
+        metadata: { from: existingIssue.assigneeId, to: data.assigneeId },
+      });
+    }
+    if (
+      data.estimate !== undefined &&
+      data.estimate !== existingIssue.estimate
+    ) {
+      activityEntries.push({
+        issueId: id,
+        actorId: req.user.id,
+        type: "ESTIMATE_CHANGED",
+        metadata: { from: existingIssue.estimate, to: data.estimate },
+      });
+    }
+    if (
+      data.projectId !== undefined &&
+      data.projectId !== existingIssue.projectId
+    ) {
+      activityEntries.push({
+        issueId: id,
+        actorId: req.user.id,
+        type: "PROJECT_CHANGED",
+        metadata: { from: existingIssue.projectId, to: data.projectId },
+      });
+    }
+    if (data.cycleId !== undefined && data.cycleId !== existingIssue.cycleId) {
+      activityEntries.push({
+        issueId: id,
+        actorId: req.user.id,
+        type: "CYCLE_CHANGED",
+        metadata: { from: existingIssue.cycleId, to: data.cycleId },
+      });
+    }
+    if (data.title !== undefined && data.title !== existingIssue.title) {
+      activityEntries.push({
+        issueId: id,
+        actorId: req.user.id,
+        type: "TITLE_CHANGED",
+        metadata: { from: existingIssue.title, to: data.title },
+      });
+    }
+    if (data.labelIds !== undefined) {
+      activityEntries.push({
+        issueId: id,
+        actorId: req.user.id,
+        type: "LABELS_UPDATED",
+        metadata: { count: data.labelIds.length },
+      });
+    }
+    if (data.dueDate !== undefined) {
+      const prevDue = existingIssue.dueDate?.toISOString() ?? null;
+      const nextDue = updateFields.dueDate
+        ? (updateFields.dueDate as Date).toISOString()
+        : null;
+      if (prevDue !== nextDue) {
+        activityEntries.push({
+          issueId: id,
+          actorId: req.user.id,
+          type: "DUE_DATE_CHANGED",
+          metadata: { from: prevDue, to: nextDue },
+        });
+      }
+    }
+
+    await recordIssueActivities(activityEntries);
+
+    emitWorkspaceEvent(updatedIssue.workspaceId, "issue:updated", {
+      workspaceId: updatedIssue.workspaceId,
+      teamId: updatedIssue.teamId,
+      issueId: updatedIssue.id,
+      issue: updatedIssue,
+      actorId: req.user.id,
+      sourceSocketId: getSourceSocketId(req),
+    });
+
     return res.status(200).json({
       success: true,
       message: "Issue updated successfully",
@@ -644,24 +846,48 @@ export const deleteIssue = async (
     }
 
     const id = req.params.id as string;
-    if (!id || typeof id !== "string") {
+    if (!id || typeof id !== "string" || !uuidSchema.safeParse(id).success) {
       return res.status(400).json({
-        error: "Issue ID is required",
+        error: "Valid issue ID is required",
         code: "INVALID_ID",
       });
     }
 
-    const [deleted] = await db
-      .delete(issues)
+    const [existing] = await db
+      .select({
+        id: issues.id,
+        workspaceId: issues.workspaceId,
+        teamId: issues.teamId,
+      })
+      .from(issues)
       .where(eq(issues.id, id))
-      .returning({ id: issues.id });
+      .limit(1);
 
-    if (!deleted) {
+    if (!existing) {
       return res.status(404).json({
         error: "Issue not found",
         code: "ISSUE_NOT_FOUND",
       });
     }
+
+    const accessRole = await assertWorkspaceRole(
+      req.user.id,
+      existing.workspaceId,
+      res,
+      WORKSPACE_WRITE_ROLES
+    );
+    if (!accessRole) return;
+
+    await db.delete(issues).where(eq(issues.id, id));
+    const deleted = existing;
+
+    emitWorkspaceEvent(deleted.workspaceId, "issue:deleted", {
+      workspaceId: deleted.workspaceId,
+      teamId: deleted.teamId,
+      issueId: deleted.id,
+      actorId: req.user.id,
+      sourceSocketId: getSourceSocketId(req),
+    });
 
     return res.status(200).json({
       success: true,
@@ -740,6 +966,14 @@ export const addIssueRelation = async (
       });
     }
 
+    const accessRole = await assertWorkspaceRole(
+      req.user.id,
+      sourceIssue.workspaceId,
+      res,
+      WORKSPACE_WRITE_ROLES
+    );
+    if (!accessRole) return;
+
     const inverted = invertRelationType(type);
     const [duplicateRelation] = await db
       .select({ id: issueRelations.id })
@@ -776,6 +1010,23 @@ export const addIssueRelation = async (
         createdBy: req.user.id,
       })
       .returning();
+
+    await recordIssueActivities([
+      {
+        issueId: sourceId,
+        actorId: req.user.id,
+        type: "RELATION_ADDED",
+        metadata: { relationType: type, targetIdentifier: targetIssue.identifier },
+      },
+    ]);
+
+    emitWorkspaceEvent(sourceIssue.workspaceId, "issue:relation_changed", {
+      workspaceId: sourceIssue.workspaceId,
+      issueId: sourceId,
+      targetIssueId,
+      actorId: req.user.id,
+      sourceSocketId: getSourceSocketId(req),
+    });
 
     return res.status(201).json({
       success: true,
@@ -819,6 +1070,27 @@ export const deleteIssueRelation = async (
     const issueId = req.params.id as string;
     const relationId = req.params.relationId as string;
 
+    const [parentIssueRow] = await db
+      .select({ workspaceId: issues.workspaceId })
+      .from(issues)
+      .where(eq(issues.id, issueId))
+      .limit(1);
+
+    if (!parentIssueRow) {
+      return res.status(404).json({
+        error: "Issue not found",
+        code: "ISSUE_NOT_FOUND",
+      });
+    }
+
+    const accessRole = await assertWorkspaceRole(
+      req.user.id,
+      parentIssueRow.workspaceId,
+      res,
+      WORKSPACE_WRITE_ROLES
+    );
+    if (!accessRole) return;
+
     const [deleted] = await db
       .delete(issueRelations)
       .where(
@@ -830,7 +1102,11 @@ export const deleteIssueRelation = async (
           )
         )
       )
-      .returning({ id: issueRelations.id });
+      .returning({
+        id: issueRelations.id,
+        sourceIssueId: issueRelations.sourceIssueId,
+        targetIssueId: issueRelations.targetIssueId,
+      });
 
     if (!deleted) {
       return res.status(404).json({
@@ -838,6 +1114,23 @@ export const deleteIssueRelation = async (
         code: "RELATION_NOT_FOUND",
       });
     }
+
+    await recordIssueActivities([
+      {
+        issueId: deleted.sourceIssueId,
+        actorId: req.user.id,
+        type: "RELATION_REMOVED",
+        metadata: {},
+      },
+    ]);
+
+    emitWorkspaceEvent(parentIssueRow.workspaceId, "issue:relation_changed", {
+      workspaceId: parentIssueRow.workspaceId,
+      issueId: deleted.sourceIssueId,
+      targetIssueId: deleted.targetIssueId,
+      actorId: req.user.id,
+      sourceSocketId: getSourceSocketId(req),
+    });
 
     return res.status(200).json({
       success: true,

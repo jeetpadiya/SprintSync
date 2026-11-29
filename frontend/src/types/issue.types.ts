@@ -33,6 +33,8 @@ export interface IssueRelation {
   issue: IssueReference;
 }
 
+export type WorkspaceRole = "ADMIN" | "MEMBER" | "GUEST";
+
 export interface Team {
   id: string;
   workspaceId: string;
@@ -40,6 +42,7 @@ export interface Team {
   key: string;
   issueCounter: number;
   memberCount?: number;
+  currentUserRole?: TeamMemberRole | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -105,6 +108,7 @@ export interface Issue {
   parent?: IssueReference | null;
   subIssues?: IssueReference[];
   relations?: IssueRelation[];
+  pullRequests?: IssuePullRequest[];
   dueDate?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -139,4 +143,68 @@ export interface UpdateIssueInput {
   parentId?: string | null;
   dueDate?: string | null;
   labelIds?: string[];
+}
+
+export interface IssueComment {
+  id: string;
+  issueId: string;
+  body: string;
+  authorId?: string | null;
+  author: IssueAssignee | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IssueActivity {
+  id: string;
+  issueId: string;
+  type: string;
+  metadata: Record<string, unknown> | null;
+  actorId?: string | null;
+  actor: IssueAssignee | null;
+  createdAt: string;
+}
+
+export type PullRequestState = "OPEN" | "DRAFT" | "MERGED" | "CLOSED";
+
+export interface IssuePullRequest {
+  id: string;
+  repoFullName: string;
+  prNumber: number;
+  title: string;
+  url: string;
+  branchName?: string | null;
+  state: PullRequestState;
+  authorLogin?: string | null;
+  authorAvatarUrl?: string | null;
+  updatedAt: string;
+}
+
+export interface GithubConnection {
+  id: string;
+  workspaceId: string;
+  installationId: string;
+  accountLogin: string;
+  accountType: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GithubRepository {
+  id: string;
+  workspaceId: string;
+  githubRepoId: string;
+  fullName: string;
+  name: string;
+  isPrivate: boolean;
+  defaultBranch: string;
+  teamId?: string | null;
+  syncEnabled: boolean;
+}
+
+export interface WorkspacePullRequest extends IssuePullRequest {
+  issueId: string;
+  issueIdentifier: string;
+  issueTitle: string;
+  issueStatus: IssueStatus;
 }

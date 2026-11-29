@@ -1,6 +1,7 @@
 import { apiClient } from "@/lib/api-client";
 import { ENDPOINTS } from "@/lib/endpoints";
 import { User } from "@/types/auth.types";
+import { WorkspaceRole } from "@/types/issue.types";
 
 export interface SendInvitesResponse {
   success: boolean;
@@ -16,7 +17,11 @@ export const onboardingApi = {
     });
   },
 
-  sendInvites: (data: { emails: string[]; workspaceId?: string }): Promise<SendInvitesResponse> => {
+  sendInvites: (data: {
+    emails: string[];
+    workspaceId?: string;
+    role?: WorkspaceRole;
+  }): Promise<SendInvitesResponse> => {
     return apiClient<SendInvitesResponse>(ENDPOINTS.WORKSPACES.INVITE, {
       method: "POST",
       data,

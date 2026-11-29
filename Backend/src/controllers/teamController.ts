@@ -9,8 +9,15 @@ import {
   addTeamMemberSchema,
   updateTeamMemberRoleSchema,
 } from "../utils/issueSchemas.js";
-
-const uuidParamSchema = z.string().uuid();
+import { emitWorkspaceEvent, getSourceSocketId } from "../socket.js";
+import {
+  WORKSPACE_ADMIN_ROLES,
+  WorkspaceRole,
+  assertCanManageTeamMembers,
+  assertWorkspaceRole,
+  resolveWorkspaceAccess,
+  uuidSchema,
+} from "../utils/rbac.js";
 
 /**
  * Verifies that a team exists and the requesting user belongs to its workspace.
@@ -19,8 +26,8 @@ async function resolveAuthorizedTeam(
   teamId: string,
   userId: string,
   res: Response
-): Promise<Team | null> {
-  if (!uuidParamSchema.safeParse(teamId).success) {
+): Promise<{ team: Team; workspaceRole: WorkspaceRole } | null> {
+  if (!uuidSchema.safeParse(teamId).success) {
     res.status(400).json({
       error: "Invalid team ID",
       code: "INVALID_ID",
@@ -42,26 +49,14 @@ async function resolveAuthorizedTeam(
     return null;
   }
 
-  const [membership] = await db
-    .select({ id: workspaceMembers.id })
-    .from(workspaceMembers)
-    .where(
-      and(
-        eq(workspaceMembers.workspaceId, team.workspaceId),
-        eq(workspaceMembers.userId, userId)
-      )
-    )
-    .limit(1);
+  const workspaceRole = await assertWorkspaceRole(
+    userId,
+    team.workspaceId,
+    res
+  );
+  if (!workspaceRole) return null;
 
-  if (!membership) {
-    res.status(403).json({
-      error: "You do not have access to this team's workspace",
-      code: "FORBIDDEN",
-    });
-    return null;
-  }
-
-  return team;
+  return { team, workspaceRole };
 }
 
 /**
@@ -81,24 +76,23 @@ export const getTeams = async (
       });
     }
 
-    // Resolve workspace ID from query or user's first membership
-    let workspaceId = req.query.workspaceId as string | undefined;
+    const access = await resolveWorkspaceAccess(
+      req.user.id,
+      typeof req.query.workspaceId === "string"
+        ? req.query.workspaceId
+        : undefined,
+      res,
+      { allowEmptyIfNoWorkspace: true }
+    );
+    if (!access) return;
 
-    if (!workspaceId) {
-      const [membership] = await db
-        .select({ workspaceId: workspaceMembers.workspaceId })
-        .from(workspaceMembers)
-        .where(eq(workspaceMembers.userId, req.user.id))
-        .limit(1);
-
-      if (!membership) {
-        return res.status(200).json({
-          success: true,
-          teams: [],
-        });
-      }
-      workspaceId = membership.workspaceId;
+    if (!access.workspaceId) {
+      return res.status(200).json({
+        success: true,
+        teams: [],
+      });
     }
+    const workspaceId = access.workspaceId;
 
     let teamList = await db
       .select()
@@ -106,7 +100,7 @@ export const getTeams = async (
       .where(eq(teams.workspaceId, workspaceId));
 
     // If no teams exist yet for this workspace, auto-seed default Engineering team
-    if (teamList.length === 0) {
+    if (teamList.length === 0 && access.role !== "GUEST") {
       const [defaultTeam] = await db
         .insert(teams)
         .values({
@@ -132,19 +126,37 @@ export const getTeams = async (
 
     const teamIds = teamList.map((t) => t.id);
     const countMap = new Map<string, number>();
+    const currentUserRoleMap = new Map<string, string>();
 
     if (teamIds.length > 0) {
-      const counts = await db
-        .select({
-          teamId: teamMembers.teamId,
-          count: sql<number>`count(${teamMembers.id})::int`,
-        })
-        .from(teamMembers)
-        .where(inArray(teamMembers.teamId, teamIds))
-        .groupBy(teamMembers.teamId);
+      const [counts, userMemberships] = await Promise.all([
+        db
+          .select({
+            teamId: teamMembers.teamId,
+            count: sql<number>`count(${teamMembers.id})::int`,
+          })
+          .from(teamMembers)
+          .where(inArray(teamMembers.teamId, teamIds))
+          .groupBy(teamMembers.teamId),
+        db
+          .select({
+            teamId: teamMembers.teamId,
+            role: teamMembers.role,
+          })
+          .from(teamMembers)
+          .where(
+            and(
+              inArray(teamMembers.teamId, teamIds),
+              eq(teamMembers.userId, req.user.id)
+            )
+          ),
+      ]);
 
       for (const row of counts) {
         countMap.set(row.teamId, Number(row.count));
+      }
+      for (const row of userMemberships) {
+        currentUserRoleMap.set(row.teamId, row.role);
       }
     }
 
@@ -153,6 +165,7 @@ export const getTeams = async (
       teams: teamList.map((t) => ({
         ...t,
         memberCount: countMap.get(t.id) ?? 0,
+        currentUserRole: currentUserRoleMap.get(t.id) ?? null,
       })),
     });
   } catch (error) {
@@ -191,21 +204,15 @@ export const createTeam = async (
 
     let { name, key, workspaceId } = parseResult.data;
 
-    if (!workspaceId) {
-      const [membership] = await db
-        .select({ workspaceId: workspaceMembers.workspaceId })
-        .from(workspaceMembers)
-        .where(eq(workspaceMembers.userId, req.user.id))
-        .limit(1);
-
-      if (!membership) {
-        return res.status(400).json({
-          error: "No workspace found to create team in",
-          code: "NO_WORKSPACE",
-        });
-      }
-      workspaceId = membership.workspaceId;
-    }
+    // Only workspace ADMINs can create teams
+    const access = await resolveWorkspaceAccess(
+      req.user.id,
+      workspaceId,
+      res,
+      { allowedRoles: WORKSPACE_ADMIN_ROLES }
+    );
+    if (!access || !access.workspaceId) return;
+    workspaceId = access.workspaceId;
 
     // Check key uniqueness within the workspace
     const [existingKey] = await db
@@ -240,6 +247,13 @@ export const createTeam = async (
           role: "LEAD",
         })
         .onConflictDoNothing();
+
+      emitWorkspaceEvent(workspaceId, "team:changed", {
+        workspaceId,
+        teamId: newTeam.id,
+        actorId: req.user.id,
+        sourceSocketId: getSourceSocketId(req),
+      });
     }
 
     return res.status(201).json({
@@ -272,12 +286,13 @@ export const getTeamMembers = async (
       });
     }
 
-    const team = await resolveAuthorizedTeam(
+    const authorized = await resolveAuthorizedTeam(
       String(req.params.teamId),
       req.user.id,
       res
     );
-    if (!team) return;
+    if (!authorized) return;
+    const { team } = authorized;
 
     const members = await db
       .select({
@@ -324,12 +339,21 @@ export const addTeamMember = async (
       });
     }
 
-    const team = await resolveAuthorizedTeam(
+    const authorized = await resolveAuthorizedTeam(
       String(req.params.teamId),
       req.user.id,
       res
     );
-    if (!team) return;
+    if (!authorized) return;
+    const { team, workspaceRole } = authorized;
+
+    const canManage = await assertCanManageTeamMembers(
+      req.user.id,
+      team.id,
+      workspaceRole,
+      res
+    );
+    if (!canManage) return;
 
     const parseResult = addTeamMemberSchema.safeParse(req.body);
     if (!parseResult.success) {
@@ -396,6 +420,13 @@ export const addTeamMember = async (
       });
     }
 
+    emitWorkspaceEvent(team.workspaceId, "team:changed", {
+      workspaceId: team.workspaceId,
+      teamId: team.id,
+      actorId: req.user.id,
+      sourceSocketId: getSourceSocketId(req),
+    });
+
     return res.status(201).json({
       success: true,
       message: "Team member added",
@@ -435,15 +466,24 @@ export const updateTeamMemberRole = async (
       });
     }
 
-    const team = await resolveAuthorizedTeam(
+    const authorized = await resolveAuthorizedTeam(
       String(req.params.teamId),
       req.user.id,
       res
     );
-    if (!team) return;
+    if (!authorized) return;
+    const { team, workspaceRole } = authorized;
+
+    const canManage = await assertCanManageTeamMembers(
+      req.user.id,
+      team.id,
+      workspaceRole,
+      res
+    );
+    if (!canManage) return;
 
     const targetUserId = String(req.params.userId);
-    if (!uuidParamSchema.safeParse(targetUserId).success) {
+    if (!uuidSchema.safeParse(targetUserId).success) {
       return res.status(400).json({
         error: "Invalid user ID",
         code: "INVALID_ID",
@@ -477,6 +517,13 @@ export const updateTeamMemberRole = async (
       });
     }
 
+    emitWorkspaceEvent(team.workspaceId, "team:changed", {
+      workspaceId: team.workspaceId,
+      teamId: team.id,
+      actorId: req.user.id,
+      sourceSocketId: getSourceSocketId(req),
+    });
+
     return res.status(200).json({
       success: true,
       message: "Team member role updated",
@@ -507,15 +554,24 @@ export const removeTeamMember = async (
       });
     }
 
-    const team = await resolveAuthorizedTeam(
+    const authorized = await resolveAuthorizedTeam(
       String(req.params.teamId),
       req.user.id,
       res
     );
-    if (!team) return;
+    if (!authorized) return;
+    const { team, workspaceRole } = authorized;
+
+    const canManage = await assertCanManageTeamMembers(
+      req.user.id,
+      team.id,
+      workspaceRole,
+      res
+    );
+    if (!canManage) return;
 
     const targetUserId = String(req.params.userId);
-    if (!uuidParamSchema.safeParse(targetUserId).success) {
+    if (!uuidSchema.safeParse(targetUserId).success) {
       return res.status(400).json({
         error: "Invalid user ID",
         code: "INVALID_ID",
@@ -538,6 +594,13 @@ export const removeTeamMember = async (
         code: "TEAM_MEMBER_NOT_FOUND",
       });
     }
+
+    emitWorkspaceEvent(team.workspaceId, "team:changed", {
+      workspaceId: team.workspaceId,
+      teamId: team.id,
+      actorId: req.user.id,
+      sourceSocketId: getSourceSocketId(req),
+    });
 
     return res.status(200).json({
       success: true,

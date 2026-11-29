@@ -8,6 +8,12 @@ import {
   addIssueRelation,
   deleteIssueRelation,
 } from "../controllers/issueController.js";
+import {
+  getIssueTimeline,
+  createIssueComment,
+  updateIssueComment,
+  deleteIssueComment,
+} from "../controllers/commentController.js";
 import { requireAuth } from "../middleware/authMiddleware.js";
 
 const router = Router();
@@ -32,5 +38,11 @@ router.post("/:id/relations", requireAuth, addIssueRelation);
 
 // DELETE /api/issues/:id/relations/:relationId (Protected)
 router.delete("/:id/relations/:relationId", requireAuth, deleteIssueRelation);
+
+// Issue Comments & Activity Timeline (Protected)
+router.get("/:id/comments", requireAuth, getIssueTimeline);
+router.post("/:id/comments", requireAuth, createIssueComment);
+router.patch("/:id/comments/:commentId", requireAuth, updateIssueComment);
+router.delete("/:id/comments/:commentId", requireAuth, deleteIssueComment);
 
 export default router;

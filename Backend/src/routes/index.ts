@@ -7,8 +7,10 @@ import labelRoutes from "./labelRoutes.js";
 import documentRoutes from "./documentRoutes.js";
 import projectRoutes from "./projectRoutes.js";
 import cycleRoutes from "./cycleRoutes.js";
+import githubRoutes from "./githubRoutes.js";
 import { db } from "../db/db.js";
 import { users } from "../db/schema.js";
+import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
 
 const router = Router();
 
@@ -41,15 +43,36 @@ router.use("/projects", projectRoutes);
 // Cycle Routes: /api/cycles/*
 router.use("/cycles", cycleRoutes);
 
-// Users test endpoint: GET /api/users
-router.get("/users", async (_req: Request, res: Response) => {
-  try {
-    const allUsers = await db.select().from(users);
-    res.status(200).json({ success: true, data: allUsers });
-  } catch (error) {
-    console.error("Database query failed:", error);
-    res.status(500).json({ success: false, message: "Database query failed", error });
+// GitHub Integration Routes: /api/integrations/github/*
+router.use("/integrations/github", githubRoutes);
+
+// Users admin endpoint: GET /api/users (Protected, ADMIN only, no sensitive fields)
+router.get(
+  "/users",
+  requireAuth,
+  requireRole(["ADMIN"]),
+  async (_req: Request, res: Response) => {
+    try {
+      const allUsers = await db
+        .select({
+          id: users.id,
+          name: users.name,
+          email: users.email,
+          role: users.role,
+          title: users.title,
+          avatarUrl: users.avatarUrl,
+          createdAt: users.createdAt,
+        })
+        .from(users);
+      res.status(200).json({ success: true, data: allUsers });
+    } catch (error) {
+      console.error("Database query failed:", error);
+      res.status(500).json({
+        success: false,
+        message: "Database query failed",
+      });
+    }
   }
-});
+);
 
 export default router;

@@ -1,33 +1,18 @@
 import { Response } from "express";
 import { desc, eq, inArray, asc } from "drizzle-orm";
 import { db } from "../db/db.js";
-import {
-  issues,
-  projects,
-  teams,
-  users,
-  workspaceMembers,
-} from "../db/schema.js";
+import { issues, projects, teams, users } from "../db/schema.js";
 import { AuthRequest } from "../middleware/authMiddleware.js";
 import {
   createProjectSchema,
   updateProjectSchema,
 } from "../utils/projectSchemas.js";
-
-async function resolveWorkspaceId(
-  userId: string,
-  requestedWorkspaceId?: string
-): Promise<string | null> {
-  if (requestedWorkspaceId) return requestedWorkspaceId;
-
-  const [membership] = await db
-    .select({ workspaceId: workspaceMembers.workspaceId })
-    .from(workspaceMembers)
-    .where(eq(workspaceMembers.userId, userId))
-    .limit(1);
-
-  return membership?.workspaceId ?? null;
-}
+import {
+  WORKSPACE_WRITE_ROLES,
+  assertWorkspaceRole,
+  resolveWorkspaceAccess,
+  uuidSchema,
+} from "../utils/rbac.js";
 
 interface ProgressSummary {
   totalIssues: number;
@@ -82,11 +67,18 @@ export const getProjects = async (
     }
 
     const queryWorkspaceId = req.query.workspaceId as string | undefined;
-    const workspaceId = await resolveWorkspaceId(req.user.id, queryWorkspaceId);
+    const access = await resolveWorkspaceAccess(
+      req.user.id,
+      queryWorkspaceId,
+      res,
+      { allowEmptyIfNoWorkspace: true }
+    );
+    if (!access) return;
 
-    if (!workspaceId) {
+    if (!access.workspaceId) {
       return res.status(200).json({ success: true, projects: [] });
     }
+    const workspaceId = access.workspaceId;
 
     const projectRows = await db
       .select({
@@ -193,6 +185,9 @@ export const getProjectById = async (
     }
 
     const id = req.params.id as string;
+    if (!uuidSchema.safeParse(id).success) {
+      return res.status(400).json({ error: "Invalid project ID", code: "INVALID_ID" });
+    }
 
     const [row] = await db
       .select({
@@ -227,6 +222,9 @@ export const getProjectById = async (
         code: "PROJECT_NOT_FOUND",
       });
     }
+
+    const role = await assertWorkspaceRole(req.user.id, row.workspaceId, res);
+    if (!role) return;
 
     const projectIssues = await db
       .select({
@@ -347,14 +345,14 @@ export const createProject = async (
     }
 
     const data = parseResult.data;
-    const workspaceId = await resolveWorkspaceId(req.user.id, data.workspaceId);
-
-    if (!workspaceId) {
-      return res.status(400).json({
-        error: "No workspace found for this user",
-        code: "NO_WORKSPACE",
-      });
-    }
+    const access = await resolveWorkspaceAccess(
+      req.user.id,
+      data.workspaceId,
+      res,
+      { allowedRoles: WORKSPACE_WRITE_ROLES }
+    );
+    if (!access || !access.workspaceId) return;
+    const workspaceId = access.workspaceId;
 
     const [created] = await db
       .insert(projects)
@@ -409,6 +407,31 @@ export const updateProject = async (
     }
 
     const id = req.params.id as string;
+    if (!uuidSchema.safeParse(id).success) {
+      return res.status(400).json({ error: "Invalid project ID", code: "INVALID_ID" });
+    }
+
+    const [existing] = await db
+      .select({ id: projects.id, workspaceId: projects.workspaceId })
+      .from(projects)
+      .where(eq(projects.id, id))
+      .limit(1);
+
+    if (!existing) {
+      return res.status(404).json({
+        error: "Project not found",
+        code: "PROJECT_NOT_FOUND",
+      });
+    }
+
+    const role = await assertWorkspaceRole(
+      req.user.id,
+      existing.workspaceId,
+      res,
+      WORKSPACE_WRITE_ROLES
+    );
+    if (!role) return;
+
     const parseResult = updateProjectSchema.safeParse(req.body);
     if (!parseResult.success) {
       return res.status(400).json({
@@ -478,17 +501,32 @@ export const deleteProject = async (
     }
 
     const id = req.params.id as string;
-    const [deleted] = await db
-      .delete(projects)
-      .where(eq(projects.id, id))
-      .returning({ id: projects.id });
+    if (!uuidSchema.safeParse(id).success) {
+      return res.status(400).json({ error: "Invalid project ID", code: "INVALID_ID" });
+    }
 
-    if (!deleted) {
+    const [existing] = await db
+      .select({ id: projects.id, workspaceId: projects.workspaceId })
+      .from(projects)
+      .where(eq(projects.id, id))
+      .limit(1);
+
+    if (!existing) {
       return res.status(404).json({
         error: "Project not found",
         code: "PROJECT_NOT_FOUND",
       });
     }
+
+    const role = await assertWorkspaceRole(
+      req.user.id,
+      existing.workspaceId,
+      res,
+      WORKSPACE_WRITE_ROLES
+    );
+    if (!role) return;
+
+    await db.delete(projects).where(eq(projects.id, id));
 
     return res.status(200).json({
       success: true,

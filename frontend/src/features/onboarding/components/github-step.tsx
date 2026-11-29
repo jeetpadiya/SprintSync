@@ -1,8 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect } from "react";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import {
+  useConnectGithub,
+  useGithubStatus,
+} from "@/features/integrations/hooks/use-github";
+import { useAuthStore } from "@/store/useAuthStore";
+import { CheckCircle2, Loader2 } from "lucide-react";
 
 interface GithubStepProps {
   onNext: () => void;
@@ -10,15 +15,42 @@ interface GithubStepProps {
 }
 
 export function GithubStep({ onNext, onSkip }: GithubStepProps) {
-  const [isConnecting, setIsConnecting] = useState(false);
+  const { user, isAuthenticated } = useAuthStore();
+  const activeWorkspaceId = user?.workspaces?.[0]?.id;
+  const { data: status } = useGithubStatus(activeWorkspaceId, isAuthenticated);
+  const connectGithub = useConnectGithub();
 
-  const handleConnect = async () => {
-    setIsConnecting(true);
-    // Simulate brief handshake
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    setIsConnecting(false);
-    toast.success("GitHub connected");
-    onNext();
+  const isConnected = Boolean(status?.connection);
+  const isConnecting = connectGithub.isPending;
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const gh = params.get("github");
+    if (gh === "connected") {
+      toast.success("GitHub App connected");
+      onNext();
+    } else if (gh === "error" || gh === "forbidden") {
+      toast.error("Could not connect GitHub App");
+    }
+  }, [onNext]);
+
+  const handleConnect = () => {
+    if (isConnected) {
+      onNext();
+      return;
+    }
+
+    if (status && !status.configured) {
+      toast.info("GitHub App credentials not configured yet", {
+        description: "You can skip for now and connect anytime in Settings.",
+      });
+      return;
+    }
+
+    connectGithub.mutate({
+      workspaceId: activeWorkspaceId,
+      returnTo: "/onboarding",
+    });
   };
 
   return (
@@ -40,7 +72,7 @@ export function GithubStep({ onNext, onSkip }: GithubStepProps) {
             Code reviews
           </h2>
           <p className="mt-0.5 text-[12px] text-[var(--text-3)]">
-            Review and merge code directly in SprintSync
+            Review and track linked pull requests directly in SprintSync
           </p>
         </div>
 
@@ -49,7 +81,7 @@ export function GithubStep({ onNext, onSkip }: GithubStepProps) {
             Automate issues
           </h2>
           <p className="mt-0.5 text-[12px] text-[var(--text-3)]">
-            Auto-assign issues and update status from PR activity
+            Auto-link branches and update issue status from PR activity
           </p>
         </div>
 
@@ -58,10 +90,17 @@ export function GithubStep({ onNext, onSkip }: GithubStepProps) {
             Code context for SprintSync AI
           </h2>
           <p className="mt-0.5 text-[12px] text-[var(--text-3)]">
-            Get accurate answers based on your codebase
+            Keep specifications and engineering delivery in sync
           </p>
         </div>
       </div>
+
+      {isConnected && status?.connection && (
+        <div className="mb-5 flex items-center gap-2 rounded-[var(--radius)] border border-[var(--success)]/30 bg-[rgba(39,174,96,0.08)] px-3 py-2 text-[12px] text-[var(--success)]">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>Connected to @{status.connection.accountLogin}</span>
+        </div>
+      )}
 
       {/* Actions (Skip & Authenticate with GitHub) */}
       <div className="flex items-center justify-end gap-3 pt-2">
@@ -95,7 +134,7 @@ export function GithubStep({ onNext, onSkip }: GithubStepProps) {
               />
             </svg>
           )}
-          <span>Authenticate with GitHub</span>
+          <span>{isConnected ? "Continue" : "Authenticate with GitHub"}</span>
         </button>
       </div>
     </div>
