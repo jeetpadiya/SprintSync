@@ -1,13 +1,19 @@
 import { Response } from "express";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "../db/db.js";
-import { cycles, issues, teams, workspaceMembers } from "../db/schema.js";
+import { cycles, issues, teams } from "../db/schema.js";
 import { AuthRequest } from "../middleware/authMiddleware.js";
 import {
   closeCycleSchema,
   createCycleSchema,
   updateCycleSchema,
 } from "../utils/cycleSchemas.js";
+import {
+  WORKSPACE_WRITE_ROLES,
+  assertWorkspaceRole,
+  resolveWorkspaceAccess,
+  uuidSchema,
+} from "../utils/rbac.js";
 
 const TWO_WEEKS_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -104,20 +110,19 @@ export const getCycles = async (
     }
 
     const teamId = req.query.teamId as string | undefined;
-    let workspaceId = req.query.workspaceId as string | undefined;
-
-    if (!workspaceId) {
-      const [membership] = await db
-        .select({ workspaceId: workspaceMembers.workspaceId })
-        .from(workspaceMembers)
-        .where(eq(workspaceMembers.userId, req.user.id))
-        .limit(1);
-
-      if (!membership) {
-        return res.status(200).json({ success: true, cycles: [] });
-      }
-      workspaceId = membership.workspaceId;
+    const access = await resolveWorkspaceAccess(
+      req.user.id,
+      typeof req.query.workspaceId === "string"
+        ? req.query.workspaceId
+        : undefined,
+      res,
+      { allowEmptyIfNoWorkspace: true }
+    );
+    if (!access) return;
+    if (!access.workspaceId) {
+      return res.status(200).json({ success: true, cycles: [] });
     }
+    const workspaceId = access.workspaceId;
 
     const conditions = [eq(cycles.workspaceId, workspaceId)];
     if (teamId) {
@@ -131,7 +136,7 @@ export const getCycles = async (
       .orderBy(desc(cycles.number));
 
     // Auto-seed an initial 2-week Active Cycle 1 if querying a specific team with no cycles yet
-    if (teamId && cycleRows.length === 0) {
+    if (teamId && cycleRows.length === 0 && access.role !== "GUEST") {
       const [team] = await db
         .select()
         .from(teams)
@@ -241,6 +246,14 @@ export const createCycle = async (
       });
     }
 
+    const accessRole = await assertWorkspaceRole(
+      req.user.id,
+      team.workspaceId,
+      res,
+      WORKSPACE_WRITE_ROLES
+    );
+    if (!accessRole) return;
+
     const existingCycles = await db
       .select()
       .from(cycles)
@@ -313,6 +326,31 @@ export const updateCycle = async (
     }
 
     const id = req.params.id as string;
+    if (!uuidSchema.safeParse(id).success) {
+      return res.status(400).json({ error: "Invalid cycle ID", code: "INVALID_ID" });
+    }
+
+    const [existingCycle] = await db
+      .select({ id: cycles.id, workspaceId: cycles.workspaceId })
+      .from(cycles)
+      .where(eq(cycles.id, id))
+      .limit(1);
+
+    if (!existingCycle) {
+      return res.status(404).json({
+        error: "Cycle not found",
+        code: "CYCLE_NOT_FOUND",
+      });
+    }
+
+    const accessRole = await assertWorkspaceRole(
+      req.user.id,
+      existingCycle.workspaceId,
+      res,
+      WORKSPACE_WRITE_ROLES
+    );
+    if (!accessRole) return;
+
     const parseResult = updateCycleSchema.safeParse(req.body);
     if (!parseResult.success) {
       return res.status(400).json({
@@ -374,6 +412,10 @@ export const closeCycle = async (
     }
 
     const id = req.params.id as string;
+    if (!uuidSchema.safeParse(id).success) {
+      return res.status(400).json({ error: "Invalid cycle ID", code: "INVALID_ID" });
+    }
+
     const parseResult = closeCycleSchema.safeParse(req.body ?? {});
     if (!parseResult.success) {
       return res.status(400).json({
@@ -396,6 +438,14 @@ export const closeCycle = async (
         code: "CYCLE_NOT_FOUND",
       });
     }
+
+    const accessRole = await assertWorkspaceRole(
+      req.user.id,
+      targetCycle.workspaceId,
+      res,
+      WORKSPACE_WRITE_ROLES
+    );
+    if (!accessRole) return;
 
     if (targetCycle.status === "COMPLETED") {
       return res.status(400).json({

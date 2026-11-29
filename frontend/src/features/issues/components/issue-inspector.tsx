@@ -1,8 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useModalStore } from "@/store/useModalStore";
+import { useIssuePresence } from "@/features/realtime/realtime-provider";
+import { IssueActivitySection } from "./issue-activity-section";
 import {
   useAddIssueRelation,
   useDeleteIssue,
@@ -34,8 +37,11 @@ import {
   Tag,
   X,
   GitBranch,
+  GitPullRequest,
   Link2,
   Calendar,
+  Copy,
+  ExternalLink,
   FolderKanban,
   Repeat,
 } from "lucide-react";
@@ -88,8 +94,9 @@ export function IssueInspector({
   onDeleted,
   className = "w-[400px] shrink-0 border-l border-[var(--border)] bg-[var(--bg-panel)] overflow-y-auto p-5 space-y-5",
 }: IssueInspectorProps) {
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, user } = useAuthStore();
   const { openCreateIssue } = useModalStore();
+  const { viewers } = useIssuePresence(isAuthenticated ? issueId : null);
 
   const [editingTitle, setEditingTitle] = useState<string | null>(null);
   const [editingDesc, setEditingDesc] = useState<string | null>(null);
@@ -166,7 +173,58 @@ export function IssueInspector({
           </span>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {viewers.length > 0 && (
+            <div
+              className="flex items-center -space-x-1.5 mr-1"
+              title={viewers
+                .map((v) =>
+                  v.userId === user?.id ? `${v.name} (You)` : v.name
+                )
+                .join(", ")}
+            >
+              {viewers.slice(0, 3).map((viewer) => {
+                const isSelf = viewer.userId === user?.id;
+                return (
+                  <span
+                    key={viewer.userId}
+                    title={`${viewer.name}${isSelf ? " (You)" : ""} — viewing now`}
+                    className={`relative flex h-5 w-5 items-center justify-center rounded-full border border-[var(--bg-panel)] text-[10px] font-semibold ${
+                      isSelf
+                        ? "bg-[var(--bg-elev)] text-[var(--text-2)] ring-1 ring-[var(--border-strong)]"
+                        : "bg-[var(--accent)] text-[var(--text)] ring-1 ring-[var(--success)]/70"
+                    }`}
+                  >
+                    {viewer.name.charAt(0).toUpperCase()}
+                    <span className="absolute -bottom-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-[var(--success)] ring-1 ring-[var(--bg-panel)]" />
+                  </span>
+                );
+              })}
+              {viewers.length > 3 && (
+                <span className="flex h-5 w-5 items-center justify-center rounded-full border border-[var(--bg-panel)] bg-[var(--bg-elev)] text-[9px] font-medium text-[var(--text-3)]">
+                  +{viewers.length - 3}
+                </span>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            title="Copy git branch name"
+            onClick={() => {
+              const slug = selectedIssue.title
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, "-")
+                .replace(/^-+|-+$/g, "")
+                .slice(0, 36);
+              const branch = `feat/${selectedIssue.identifier}${slug ? `-${slug}` : ""}`;
+              void navigator.clipboard.writeText(branch);
+              toast.success("Copied git branch name", { description: branch });
+            }}
+            className="flex h-6 w-6 items-center justify-center rounded text-[var(--text-4)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-2)] transition-colors cursor-pointer"
+          >
+            <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
+          </button>
           <button
             type="button"
             title="Delete issue"
@@ -716,6 +774,65 @@ export function IssueInspector({
           </div>
         )}
       </div>
+
+      {/* GitHub Pull Requests */}
+      {(selectedIssue.pullRequests?.length ?? 0) > 0 && (
+        <div className="space-y-2 border-t border-[var(--border)] pt-4 text-[12px]">
+          <div className="flex items-center gap-1.5 text-[var(--text-4)]">
+            <GitPullRequest className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <span>
+              Pull Requests ({selectedIssue.pullRequests?.length ?? 0})
+            </span>
+          </div>
+          <div className="space-y-1">
+            {selectedIssue.pullRequests!.map((pr) => (
+              <a
+                key={pr.id}
+                href={pr.url}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center justify-between gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-elev)] px-2.5 py-1.5 hover:border-[var(--border-strong)] transition-colors"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono text-[10px] text-[var(--text-4)]">
+                      #{pr.prNumber}
+                    </span>
+                    <span className="truncate text-[12px] text-[var(--text-2)]">
+                      {pr.title}
+                    </span>
+                  </div>
+                  <div className="truncate text-[10px] text-[var(--text-4)]">
+                    {pr.repoFullName}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                      pr.state === "MERGED"
+                        ? "bg-[rgba(94,106,210,0.18)] text-[var(--accent)]"
+                        : pr.state === "OPEN"
+                          ? "bg-[rgba(39,174,96,0.14)] text-[var(--success)]"
+                          : "bg-[var(--bg)] text-[var(--text-4)]"
+                    }`}
+                  >
+                    {pr.state}
+                  </span>
+                  <ExternalLink className="h-3 w-3 text-[var(--text-4)]" />
+                </div>
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Comments & Activity Thread */}
+      <IssueActivitySection
+        issueId={selectedIssue.id}
+        currentUserId={user?.id}
+        members={members}
+        enabled={isAuthenticated}
+      />
     </aside>
   );
 }

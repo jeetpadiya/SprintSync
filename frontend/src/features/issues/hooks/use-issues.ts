@@ -10,6 +10,7 @@ import {
   IssueRelationType,
   TeamMemberRole,
   UpdateIssueInput,
+  WorkspaceRole,
 } from "@/types/issue.types";
 
 export const issueKeys = {
@@ -19,6 +20,7 @@ export const issueKeys = {
     [...issueKeys.lists(), filters ?? {}] as const,
   details: () => [...issueKeys.all, "detail"] as const,
   detail: (id: string) => [...issueKeys.details(), id] as const,
+  timeline: (id: string) => ["issue-timeline", id] as const,
   teams: (workspaceId?: string) => ["teams", workspaceId ?? "default"] as const,
   teamMembers: (teamId: string) => ["team-members", teamId] as const,
   labels: (workspaceId?: string) => ["labels", workspaceId ?? "default"] as const,
@@ -184,6 +186,56 @@ export function useWorkspaceMembers(workspaceId?: string, enabled = true) {
   });
 }
 
+export function useUpdateWorkspaceMemberRole() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      userId,
+      role,
+      workspaceId,
+    }: {
+      userId: string;
+      role: WorkspaceRole;
+      workspaceId?: string;
+    }) => workspaceApi.updateMemberRole(userId, role, workspaceId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["workspace-members"] });
+      toast.success("Workspace role updated");
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to update workspace role"
+      );
+    },
+  });
+}
+
+export function useRemoveWorkspaceMember() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      userId,
+      workspaceId,
+    }: {
+      userId: string;
+      workspaceId?: string;
+    }) => workspaceApi.removeMember(userId, workspaceId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["workspace-members"] });
+      queryClient.invalidateQueries({ queryKey: ["teams"] });
+      queryClient.invalidateQueries({ queryKey: ["team-members"] });
+      toast.success("Member removed from workspace");
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to remove member"
+      );
+    },
+  });
+}
+
 export function useCreateIssue() {
   const queryClient = useQueryClient();
 
@@ -292,8 +344,9 @@ export function useUpdateIssue() {
       }
       toast.error("Failed to update issue");
     },
-    onSettled: () => {
+    onSettled: (_data, _err, { id }) => {
       queryClient.invalidateQueries({ queryKey: issueKeys.all });
+      queryClient.invalidateQueries({ queryKey: issueKeys.timeline(id) });
       queryClient.invalidateQueries({ queryKey: ["projects"] });
       queryClient.invalidateQueries({ queryKey: ["cycles"] });
     },
@@ -327,8 +380,9 @@ export function useDeleteIssue() {
     onSuccess: () => {
       toast.success("Issue deleted");
     },
-    onSettled: () => {
+    onSettled: (_data, _err, id) => {
       queryClient.invalidateQueries({ queryKey: issueKeys.all });
+      queryClient.removeQueries({ queryKey: issueKeys.timeline(id) });
       queryClient.invalidateQueries({ queryKey: ["projects"] });
       queryClient.invalidateQueries({ queryKey: ["cycles"] });
     },
@@ -348,8 +402,9 @@ export function useAddIssueRelation() {
       targetIssueId: string;
       type: IssueRelationType;
     }) => issuesApi.addRelation(issueId, { targetIssueId, type }),
-    onSuccess: () => {
+    onSuccess: (_data, { issueId }) => {
       queryClient.invalidateQueries({ queryKey: issueKeys.all });
+      queryClient.invalidateQueries({ queryKey: issueKeys.timeline(issueId) });
       toast.success("Relation linked");
     },
     onError: (err) => {
@@ -369,12 +424,93 @@ export function useDeleteIssueRelation() {
       issueId: string;
       relationId: string;
     }) => issuesApi.deleteRelation(issueId, relationId),
-    onSuccess: () => {
+    onSuccess: (_data, { issueId }) => {
       queryClient.invalidateQueries({ queryKey: issueKeys.all });
+      queryClient.invalidateQueries({ queryKey: issueKeys.timeline(issueId) });
       toast.success("Relation removed");
     },
     onError: () => {
       toast.error("Failed to remove relation");
+    },
+  });
+}
+
+export function useIssueTimeline(
+  issueId: string | null | undefined,
+  enabled = true
+) {
+  return useQuery({
+    queryKey: issueKeys.timeline(issueId ?? ""),
+    queryFn: async () => {
+      const res = await issuesApi.getIssueTimeline(issueId!);
+      return {
+        comments: res.comments ?? [],
+        activities: res.activities ?? [],
+      };
+    },
+    enabled: Boolean(issueId) && enabled,
+  });
+}
+
+export function useCreateComment() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ issueId, body }: { issueId: string; body: string }) =>
+      issuesApi.createComment(issueId, body),
+    onSuccess: (_, { issueId }) => {
+      queryClient.invalidateQueries({ queryKey: issueKeys.timeline(issueId) });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Failed to post comment");
+    },
+  });
+}
+
+export function useUpdateComment() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      issueId,
+      commentId,
+      body,
+    }: {
+      issueId: string;
+      commentId: string;
+      body: string;
+    }) => issuesApi.updateComment(issueId, commentId, body),
+    onSuccess: (_, { issueId }) => {
+      queryClient.invalidateQueries({ queryKey: issueKeys.timeline(issueId) });
+      toast.success("Comment updated");
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to update comment"
+      );
+    },
+  });
+}
+
+export function useDeleteComment() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      issueId,
+      commentId,
+    }: {
+      issueId: string;
+      commentId: string;
+    }) => issuesApi.deleteComment(issueId, commentId),
+    onSuccess: (_, { issueId }) => {
+      queryClient.invalidateQueries({ queryKey: issueKeys.timeline(issueId) });
+      toast.success("Comment deleted");
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to delete comment"
+      );
     },
   });
 }

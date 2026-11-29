@@ -22,6 +22,15 @@ export const ENDPOINTS = {
   DOCUMENTS: `${API_BASE_URL}/documents`,
   PROJECTS: `${API_BASE_URL}/projects`,
   CYCLES: `${API_BASE_URL}/cycles`,
+  INTEGRATIONS: {
+    GITHUB: {
+      CONNECT: `${API_BASE_URL}/integrations/github/connect`,
+      STATUS: `${API_BASE_URL}/integrations/github/status`,
+      REPOS: `${API_BASE_URL}/integrations/github/repos`,
+      SYNC: `${API_BASE_URL}/integrations/github/sync`,
+      DISCONNECT: `${API_BASE_URL}/integrations/github`,
+    },
+  },
   HEALTH: `${API_BASE_URL}/health`,
   USERS: `${API_BASE_URL}/users`,
 } as const;

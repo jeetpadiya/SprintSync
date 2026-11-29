@@ -25,6 +25,7 @@ import {
 interface TeamsSettingsSectionProps {
   workspaceId?: string;
   currentUserId?: string;
+  isWorkspaceAdmin: boolean;
   initialTeamKey?: string | null;
   enabled: boolean;
   onNavigateToWorkspaceMembers: () => void;
@@ -33,6 +34,7 @@ interface TeamsSettingsSectionProps {
 export function TeamsSettingsSection({
   workspaceId,
   currentUserId,
+  isWorkspaceAdmin,
   initialTeamKey,
   enabled,
   onNavigateToWorkspaceMembers,
@@ -82,6 +84,9 @@ export function TeamsSettingsSection({
     () => teams.find((t) => t.id === selectedTeamId) ?? teams[0] ?? null,
     [teams, selectedTeamId]
   );
+
+  const canManageSelectedTeam =
+    isWorkspaceAdmin || selectedTeam?.currentUserRole === "LEAD";
 
   const { data: teamMembers = [], isLoading: teamMembersLoading } =
     useTeamMembers(selectedTeam?.id, enabled && Boolean(selectedTeam?.id));
@@ -189,18 +194,20 @@ export function TeamsSettingsSection({
             Create teams and manage which workspace members belong to each team.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setIsCreatingTeam((v) => !v)}
-          className="flex h-8 shrink-0 items-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-3 text-[12px] font-medium text-[var(--text)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer"
-        >
-          <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
-          <span>New team</span>
-        </button>
+        {isWorkspaceAdmin && (
+          <button
+            type="button"
+            onClick={() => setIsCreatingTeam((v) => !v)}
+            className="flex h-8 shrink-0 items-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-3 text-[12px] font-medium text-[var(--text)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span>New team</span>
+          </button>
+        )}
       </div>
 
       {/* Inline Create Team Form */}
-      {isCreatingTeam && (
+      {isWorkspaceAdmin && isCreatingTeam && (
         <form
           onSubmit={handleCreateTeam}
           className="rounded-[var(--radius)] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-4 space-y-3"
@@ -365,8 +372,12 @@ export function TeamsSettingsSection({
             </div>
           </div>
 
-          {/* Add Member Form */}
-          {wsMembersLoading ? (
+          {/* Add Member Form (Admin or Team Lead only) */}
+          {!canManageSelectedTeam ? (
+            <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12px] text-[var(--text-4)]">
+              Only workspace admins or {selectedTeam.name} team leads can add or manage team members.
+            </div>
+          ) : wsMembersLoading ? (
             <div className="flex items-center gap-2 text-[12px] text-[var(--text-4)]">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               <span>Loading workspace members...</span>
@@ -437,7 +448,8 @@ export function TeamsSettingsSection({
                 <p className="text-[12px] text-[var(--text-4)]">
                   No members assigned to {selectedTeam.name} yet.
                 </p>
-                {currentUserId &&
+                {canManageSelectedTeam &&
+                  currentUserId &&
                   workspaceMembers.some((m) => m.id === currentUserId) && (
                     <button
                       type="button"
@@ -479,37 +491,43 @@ export function TeamsSettingsSection({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <select
-                        value={member.role}
-                        disabled={isUpdating}
-                        onChange={(e) =>
-                          handleRoleChange(
-                            member.userId,
-                            e.target.value as TeamMemberRole
-                          )
-                        }
-                        aria-label={`Role for ${member.name}`}
-                        className="h-7 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2 text-[11px] text-[var(--text-2)] focus:outline-none focus:border-[var(--accent)] disabled:opacity-50 cursor-pointer"
-                      >
-                        <option value="LEAD">Lead</option>
-                        <option value="MEMBER">Member</option>
-                      </select>
+                    {canManageSelectedTeam ? (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <select
+                          value={member.role}
+                          disabled={isUpdating}
+                          onChange={(e) =>
+                            handleRoleChange(
+                              member.userId,
+                              e.target.value as TeamMemberRole
+                            )
+                          }
+                          aria-label={`Role for ${member.name}`}
+                          className="h-7 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2 text-[11px] text-[var(--text-2)] focus:outline-none focus:border-[var(--accent)] disabled:opacity-50 cursor-pointer"
+                        >
+                          <option value="LEAD">Lead</option>
+                          <option value="MEMBER">Member</option>
+                        </select>
 
-                      <button
-                        type="button"
-                        disabled={isUpdating}
-                        onClick={() => handleRemoveMember(member.userId)}
-                        title={`Remove ${member.name} from ${selectedTeam.name}`}
-                        className="flex h-7 w-7 items-center justify-center rounded-[var(--radius)] border border-[var(--border)] text-[var(--text-4)] hover:border-[var(--danger)]/40 hover:bg-[rgba(235,87,87,0.1)] hover:text-[var(--danger)] disabled:opacity-50 transition-colors cursor-pointer"
-                      >
-                        {isUpdating ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
-                        )}
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          disabled={isUpdating}
+                          onClick={() => handleRemoveMember(member.userId)}
+                          title={`Remove ${member.name} from ${selectedTeam.name}`}
+                          className="flex h-7 w-7 items-center justify-center rounded-[var(--radius)] border border-[var(--border)] text-[var(--text-4)] hover:border-[var(--danger)]/40 hover:bg-[rgba(235,87,87,0.1)] hover:text-[var(--danger)] disabled:opacity-50 transition-colors cursor-pointer"
+                        >
+                          {isUpdating ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                          )}
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="rounded border border-[var(--border)] bg-[var(--bg-elev)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-3)]">
+                        {member.role}
+                      </span>
+                    )}
                   </div>
                 );
               })

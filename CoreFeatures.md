@@ -16,7 +16,7 @@ This document outlines the **non-negotiable core features** of SprintSync (Linea
 | **6. Optimistic UI Layer** | Sub-50ms local cache updates with rollback | **P0** | ✅ Completed |
 | **7. Projects & Initiatives** | Milestones, health statuses, progress tracking | **P1** | ✅ Completed |
 | **8. Tiptap Markdown Editor** | Task checklists, slash commands (`/`), auto-save | **P1** | ✅ Completed |
-| **9. Real-Time Collaboration** | WebSocket sync (Socket.io) for live changes | **P1** | 🔲 Planned |
+| **9. Real-Time Collaboration** | WebSocket sync (Socket.io) for live changes | **P1** | ✅ Completed |
 
 ---
 
@@ -179,6 +179,6 @@ Instant multi-user collaboration.
 - Live viewer presence (showing avatars of who is viewing the issue).
 
 ### Implementation Checklist:
-- [ ] Socket.io server connection attached to Express HTTP server
-- [ ] Client WebSocket provider with event listener hooks
-- [ ] Optimistic cache invalidation on incoming WebSocket events
+- [x] Socket.io server connection attached to Express HTTP server
+- [x] Client WebSocket provider with event listener hooks
+- [x] Optimistic cache invalidation on incoming WebSocket events

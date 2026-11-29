@@ -20,11 +20,22 @@ export const createWorkspaceSchema = z.object({
 
 export type CreateWorkspaceInput = z.infer<typeof createWorkspaceSchema>;
 
+export const workspaceRoleEnum = z.enum(["ADMIN", "MEMBER", "GUEST"]);
+
 export const inviteTeammatesSchema = z.object({
   emails: z
     .array(z.string().trim().email("Invalid email address"))
     .min(1, "At least one email is required"),
   workspaceId: z.string().uuid().optional(),
+  role: workspaceRoleEnum.default("MEMBER"),
+});
+
+export const updateWorkspaceMemberRoleSchema = z.object({
+  role: workspaceRoleEnum,
+  workspaceId: z.string().uuid().optional(),
 });
 
 export type InviteTeammatesInput = z.infer<typeof inviteTeammatesSchema>;
+export type UpdateWorkspaceMemberRoleInput = z.infer<
+  typeof updateWorkspaceMemberRoleSchema
+>;

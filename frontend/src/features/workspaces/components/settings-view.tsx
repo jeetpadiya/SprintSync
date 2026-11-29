@@ -9,6 +9,8 @@ import { authApi } from "@/features/auth/api/auth-api";
 import { onboardingApi } from "@/features/onboarding/api/onboarding-api";
 import {
   useLabels,
+  useRemoveWorkspaceMember,
+  useUpdateWorkspaceMemberRole,
   useWorkspaceMembers,
 } from "@/features/issues/hooks/use-issues";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -17,23 +19,26 @@ import {
   IssueStatusIcon,
   STATUS_LABELS,
 } from "@/components/ui/issue-status-icon";
-import { IssueStatus } from "@/types/issue.types";
+import { IssueStatus, WorkspaceRole } from "@/types/issue.types";
 import {
   ArrowLeft,
   Bell,
   Building2,
   CircleDot,
   FolderKanban,
+  GitPullRequest,
   Loader2,
   Shield,
   SlidersHorizontal,
   Sparkles,
   Tag,
+  Trash2,
   User as UserIcon,
   Users,
   Users2,
 } from "lucide-react";
 import { TeamsSettingsSection } from "./teams-settings-section";
+import { GithubSettingsSection } from "./github-settings-section";
 
 type SettingsSection =
   | "personal-profile"
@@ -44,7 +49,8 @@ type SettingsSection =
   | "projects-general"
   | "features-modules"
   | "members"
-  | "teams";
+  | "teams"
+  | "integrations";
 
 const STATUS_LIST: IssueStatus[] = [
   "BACKLOG",
@@ -117,11 +123,15 @@ export function SettingsView() {
 
   // Workspace members & invites
   const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState<WorkspaceRole>("MEMBER");
   const [isInviting, setIsInviting] = useState(false);
+  const [pendingMemberId, setPendingMemberId] = useState<string | null>(null);
   const [initialTeamKey, setInitialTeamKey] = useState<string | null>(null);
 
   const { data: members = [], isLoading: membersLoading } =
     useWorkspaceMembers(undefined, isAuthenticated);
+  const updateWorkspaceMemberRole = useUpdateWorkspaceMemberRole();
+  const removeWorkspaceMember = useRemoveWorkspaceMember();
   const { data: labels = [], isLoading: labelsLoading } = useLabels(
     undefined,
     isAuthenticated
@@ -144,6 +154,8 @@ export function SettingsView() {
       setActiveSection("members");
     } else if (tab === "teams") {
       setActiveSection("teams");
+    } else if (tab === "integrations") {
+      setActiveSection("integrations");
     } else if (tab === "issues") {
       setActiveSection("issues-workflows");
     } else if (tab === "projects") {
@@ -161,6 +173,7 @@ export function SettingsView() {
   }, [user]);
 
   const activeWorkspace = user?.workspaces?.[0];
+  const isWorkspaceAdmin = activeWorkspace?.role === "ADMIN";
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -199,19 +212,53 @@ export function SettingsView() {
 
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inviteEmail.trim()) return;
+    if (!inviteEmail.trim() || !isWorkspaceAdmin) return;
     setIsInviting(true);
     try {
       await onboardingApi.sendInvites({
         emails: [inviteEmail.trim()],
         workspaceId: activeWorkspace?.id,
+        role: inviteRole,
       });
       toast.success("Invitation sent", { description: inviteEmail.trim() });
       setInviteEmail("");
-    } catch {
-      toast.error("Failed to send invitation");
+      setInviteRole("MEMBER");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to send invitation"
+      );
     } finally {
       setIsInviting(false);
+    }
+  };
+
+  const handleWorkspaceRoleChange = async (
+    targetUserId: string,
+    role: WorkspaceRole
+  ) => {
+    if (!isWorkspaceAdmin) return;
+    setPendingMemberId(targetUserId);
+    try {
+      await updateWorkspaceMemberRole.mutateAsync({
+        userId: targetUserId,
+        role,
+        workspaceId: activeWorkspace?.id,
+      });
+    } finally {
+      setPendingMemberId(null);
+    }
+  };
+
+  const handleRemoveWorkspaceMember = async (targetUserId: string) => {
+    if (!isWorkspaceAdmin) return;
+    setPendingMemberId(targetUserId);
+    try {
+      await removeWorkspaceMember.mutateAsync({
+        userId: targetUserId,
+        workspaceId: activeWorkspace?.id,
+      });
+    } finally {
+      setPendingMemberId(null);
     }
   };
 
@@ -324,6 +371,12 @@ export function SettingsView() {
               onClick={() => setActiveSection("teams")}
               icon={Users2}
               label="Teams"
+            />
+            <SettingsNavItem
+              active={activeSection === "integrations"}
+              onClick={() => setActiveSection("integrations")}
+              icon={GitPullRequest}
+              label="GitHub"
             />
           </div>
         </nav>
@@ -834,32 +887,55 @@ export function SettingsView() {
               </section>
 
               <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-panel)] p-5 space-y-5">
-                <div className="flex items-center gap-2">
-                  <Users
-                    className="h-4 w-4 text-[var(--text-3)]"
-                    strokeWidth={1.5}
-                  />
-                  <h2 className="text-[14px] font-medium text-[var(--text)]">
-                    Workspace Members ({members.length})
-                  </h2>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Users
+                      className="h-4 w-4 text-[var(--text-3)]"
+                      strokeWidth={1.5}
+                    />
+                    <h2 className="text-[14px] font-medium text-[var(--text)]">
+                      Workspace Members ({members.length})
+                    </h2>
+                  </div>
+                  <span className="rounded border border-[var(--border)] bg-[var(--bg-elev)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-3)]">
+                    Your role: {activeWorkspace?.role || "MEMBER"}
+                  </span>
                 </div>
 
-                <form onSubmit={handleInvite} className="flex gap-2">
-                  <input
-                    type="email"
-                    value={inviteEmail}
-                    onChange={(e) => setInviteEmail(e.target.value)}
-                    placeholder="teammate@company.com"
-                    className="h-8 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 text-[13px] text-[var(--text)] placeholder:text-[var(--text-4)] focus:outline-none focus:border-[var(--accent)]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!inviteEmail.trim() || isInviting}
-                    className="flex h-8 items-center rounded-[var(--radius)] bg-[var(--accent)] px-3 text-[12px] font-medium text-[var(--text)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
-                  >
-                    {isInviting ? "Sending..." : "Invite"}
-                  </button>
-                </form>
+                {isWorkspaceAdmin ? (
+                  <form onSubmit={handleInvite} className="flex flex-wrap gap-2">
+                    <input
+                      type="email"
+                      value={inviteEmail}
+                      onChange={(e) => setInviteEmail(e.target.value)}
+                      placeholder="teammate@company.com"
+                      className="h-8 flex-1 min-w-[200px] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 text-[13px] text-[var(--text)] placeholder:text-[var(--text-4)] focus:outline-none focus:border-[var(--accent)]"
+                    />
+                    <select
+                      value={inviteRole}
+                      onChange={(e) =>
+                        setInviteRole(e.target.value as WorkspaceRole)
+                      }
+                      aria-label="Select invitation role"
+                      className="h-8 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 text-[12px] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
+                    >
+                      <option value="MEMBER">Member</option>
+                      <option value="ADMIN">Admin</option>
+                      <option value="GUEST">Guest</option>
+                    </select>
+                    <button
+                      type="submit"
+                      disabled={!inviteEmail.trim() || isInviting}
+                      className="flex h-8 items-center rounded-[var(--radius)] bg-[var(--accent)] px-3 text-[12px] font-medium text-[var(--text)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+                    >
+                      {isInviting ? "Sending..." : "Invite"}
+                    </button>
+                  </form>
+                ) : (
+                  <p className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12px] text-[var(--text-4)]">
+                    Only workspace admins can invite teammates or change workspace roles.
+                  </p>
+                )}
 
                 <div className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
                   {membersLoading ? (
@@ -867,29 +943,76 @@ export function SettingsView() {
                       <Loader2 className="h-4 w-4 animate-spin" />
                     </div>
                   ) : (
-                    members.map((member) => (
-                      <div
-                        key={member.id}
-                        className="flex items-center justify-between py-2.5"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#f59e0b] text-[11px] font-medium text-[#08090a]">
-                            {member.name.charAt(0).toUpperCase()}
-                          </span>
-                          <div className="min-w-0">
-                            <div className="truncate text-[13px] font-medium text-[var(--text)]">
-                              {member.name}
-                            </div>
-                            <div className="truncate text-[11px] text-[var(--text-4)]">
-                              {member.email}
+                    members.map((member) => {
+                      const isSelf = member.id === user?.id;
+                      const isUpdating = pendingMemberId === member.id;
+
+                      return (
+                        <div
+                          key={member.id}
+                          className="flex items-center justify-between gap-3 py-2.5"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#f59e0b] text-[11px] font-medium text-[#08090a]">
+                              {member.name.charAt(0).toUpperCase()}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 truncate text-[13px] font-medium text-[var(--text)]">
+                                <span className="truncate">{member.name}</span>
+                                {isSelf && (
+                                  <span className="rounded bg-[var(--bg-elev)] px-1.5 py-0.5 text-[10px] font-normal text-[var(--text-4)]">
+                                    You
+                                  </span>
+                                )}
+                              </div>
+                              <div className="truncate text-[11px] text-[var(--text-4)]">
+                                {member.email}
+                              </div>
                             </div>
                           </div>
+
+                          {isWorkspaceAdmin ? (
+                            <div className="flex items-center gap-2 shrink-0">
+                              <select
+                                value={member.role}
+                                disabled={isUpdating}
+                                onChange={(e) =>
+                                  handleWorkspaceRoleChange(
+                                    member.id,
+                                    e.target.value as WorkspaceRole
+                                  )
+                                }
+                                aria-label={`Workspace role for ${member.name}`}
+                                className="h-7 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2 text-[11px] text-[var(--text-2)] focus:outline-none focus:border-[var(--accent)] disabled:opacity-50 cursor-pointer"
+                              >
+                                <option value="ADMIN">Admin</option>
+                                <option value="MEMBER">Member</option>
+                                <option value="GUEST">Guest</option>
+                              </select>
+                              <button
+                                type="button"
+                                disabled={isUpdating}
+                                onClick={() =>
+                                  handleRemoveWorkspaceMember(member.id)
+                                }
+                                title={`Remove ${member.name}`}
+                                className="flex h-7 w-7 items-center justify-center rounded-[var(--radius)] border border-[var(--border)] text-[var(--text-4)] hover:border-[var(--danger)]/40 hover:bg-[rgba(235,87,87,0.1)] hover:text-[var(--danger)] disabled:opacity-50 transition-colors cursor-pointer"
+                              >
+                                {isUpdating ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                                )}
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="rounded border border-[var(--border)] bg-[var(--bg-elev)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-3)]">
+                              {member.role}
+                            </span>
+                          )}
                         </div>
-                        <span className="rounded border border-[var(--border)] bg-[var(--bg-elev)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-3)]">
-                          {member.role}
-                        </span>
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </section>
@@ -901,9 +1024,20 @@ export function SettingsView() {
             <TeamsSettingsSection
               workspaceId={activeWorkspace?.id}
               currentUserId={user?.id}
+              isWorkspaceAdmin={isWorkspaceAdmin}
               initialTeamKey={initialTeamKey}
               enabled={isAuthenticated}
               onNavigateToWorkspaceMembers={() => setActiveSection("members")}
+            />
+          )}
+
+          {/* WORKSPACE: GITHUB INTEGRATION */}
+          {activeSection === "integrations" && (
+            <GithubSettingsSection
+              workspaceId={activeWorkspace?.id}
+              isWorkspaceAdmin={isWorkspaceAdmin}
+              isGuest={activeWorkspace?.role === "GUEST"}
+              enabled={isAuthenticated}
             />
           )}
         </div>

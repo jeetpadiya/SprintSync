@@ -1,9 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { WorkspaceShell } from "@/components/layout/workspace-shell";
 import { useAuthStore } from "@/store/useAuthStore";
+import {
+  useConnectGithub,
+  useGithubStatus,
+  useSyncGithub,
+} from "@/features/integrations/hooks/use-github";
+import { useIssues } from "@/features/issues/hooks/use-issues";
+import { IssueStatusIcon } from "@/components/ui/issue-status-icon";
 import {
   GitPullRequest,
   Sparkles,
@@ -13,7 +21,10 @@ import {
   RefreshCw,
   Check,
   ChevronRight,
+  ExternalLink,
   Info,
+  Loader2,
+  Settings,
 } from "lucide-react";
 
 type ReviewFeatureId =
@@ -125,7 +136,19 @@ const DIFF_FILES: DiffFile[] = [
 ];
 
 export function ReviewsView() {
-  const { user } = useAuthStore();
+  const { user, isAuthenticated } = useAuthStore();
+  const activeWorkspace = user?.workspaces?.[0];
+  const { data: githubStatus, isLoading: githubLoading } = useGithubStatus(
+    activeWorkspace?.id,
+    isAuthenticated
+  );
+  const { data: reviewIssues = [] } = useIssues(
+    { status: "IN_REVIEW" },
+    isAuthenticated
+  );
+  const connectGithub = useConnectGithub();
+  const syncGithub = useSyncGithub();
+
   const [activeFeatureId, setActiveFeatureId] =
     useState<ReviewFeatureId>("guided");
   const [selectedFileId, setSelectedFileId] =
@@ -135,9 +158,18 @@ export function ReviewsView() {
   );
   const [dismissedHint, setDismissedHint] = useState(false);
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("github") === "connected") {
+      toast.success("GitHub connected to SprintSync Reviews");
+    }
+  }, []);
+
   const activeFeature =
     REVIEW_FEATURES.find((f) => f.id === activeFeatureId) ?? REVIEW_FEATURES[3]!;
   const authorName = user?.name || "Jeet Padiya";
+  const connection = githubStatus?.connection ?? null;
+  const pullRequests = githubStatus?.pullRequests ?? [];
 
   const toggleReviewed = (fileId: string) => {
     setReviewedFiles((prev) => ({
@@ -159,26 +191,160 @@ export function ReviewsView() {
             Reviews
           </span>
           <span className="rounded-[4px] border border-[var(--border)] bg-[var(--bg-elev)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-3)]">
-            Get started
+            {connection ? `@${connection.accountLogin}` : "Get started"}
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setDismissedHint(true);
-            toast.info("Reviews preference saved", {
-              description: "You can connect GitHub anytime from Settings.",
-            });
-          }}
-          className="text-[12px] text-[var(--text-4)] hover:text-[var(--text-2)] transition-colors cursor-pointer"
-        >
-          {dismissedHint ? "Code review hidden" : "I don't do code review"}
-        </button>
+        {connection ? (
+          <div className="flex items-center gap-2">
+            {activeWorkspace?.role !== "GUEST" && (
+              <button
+                type="button"
+                disabled={syncGithub.isPending}
+                onClick={() => syncGithub.mutate(activeWorkspace?.id)}
+                className="flex h-7 items-center gap-1.5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-elev)] px-2.5 text-[12px] text-[var(--text-2)] hover:text-[var(--text)] disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw
+                  className={`h-3 w-3 ${syncGithub.isPending ? "animate-spin" : ""}`}
+                />
+                <span>Sync PRs</span>
+              </button>
+            )}
+            <Link
+              href="/settings?tab=integrations"
+              className="flex h-7 items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] px-2.5 text-[12px] text-[var(--text-3)] hover:text-[var(--text)]"
+            >
+              <Settings className="h-3 w-3" />
+              <span>Configure</span>
+            </Link>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setDismissedHint(true);
+              toast.info("Reviews preference saved", {
+                description: "You can connect GitHub anytime from Settings.",
+              });
+            }}
+            className="text-[12px] text-[var(--text-4)] hover:text-[var(--text-2)] transition-colors cursor-pointer"
+          >
+            {dismissedHint ? "Code review hidden" : "I don't do code review"}
+          </button>
+        )}
       </header>
 
-      {/* Main Content */}
-      <div className="relative flex flex-1 flex-col overflow-y-auto bg-[var(--bg)]">
+      {/* Connected Live Queue OR Onboarding Showcase */}
+      {connection ? (
+        <div className="flex-1 overflow-y-auto bg-[var(--bg)] px-6 py-6">
+          <div className="mx-auto max-w-4xl space-y-6">
+            <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-panel)] p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[14px] font-medium text-[var(--text)]">
+                  Linked Pull Requests ({pullRequests.length})
+                </h2>
+                <span className="text-[11px] text-[var(--text-4)]">
+                  Synced from {githubStatus?.repositories.length ?? 0} repos
+                </span>
+              </div>
+
+              {githubLoading ? (
+                <div className="flex justify-center py-6 text-[var(--text-4)]">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                </div>
+              ) : pullRequests.length === 0 ? (
+                <p className="text-[12px] text-[var(--text-4)] py-2">
+                  No pull requests linked to issues yet. Include an issue identifier (e.g.{" "}
+                  <span className="font-mono text-[var(--text-2)]">ENG-1</span>) in your PR branch or title.
+                </p>
+              ) : (
+                <div className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
+                  {pullRequests.map((pr) => (
+                    <a
+                      key={pr.id}
+                      href={pr.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between gap-4 py-2.5 px-1 hover:bg-[var(--bg-hover)] rounded transition-colors"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-[11px] text-[var(--text-4)]">
+                            {pr.issueIdentifier}
+                          </span>
+                          <span className="truncate text-[13px] font-medium text-[var(--text)]">
+                            #{pr.prNumber} {pr.title}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[var(--text-4)]">
+                          {pr.repoFullName}
+                          {pr.branchName ? ` · ${pr.branchName}` : ""}
+                          {pr.authorLogin ? ` · by @${pr.authorLogin}` : ""}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`rounded px-2 py-0.5 text-[10px] font-medium ${
+                            pr.state === "MERGED"
+                              ? "bg-[rgba(94,106,210,0.18)] text-[var(--accent)]"
+                              : pr.state === "OPEN"
+                                ? "bg-[rgba(39,174,96,0.14)] text-[var(--success)]"
+                                : "bg-[var(--bg-elev)] text-[var(--text-3)]"
+                          }`}
+                        >
+                          {pr.state}
+                        </span>
+                        <ExternalLink className="h-3.5 w-3.5 text-[var(--text-4)]" />
+                      </div>
+                    </a>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-panel)] p-5 space-y-3">
+              <h2 className="text-[14px] font-medium text-[var(--text)]">
+                Issues In Review ({reviewIssues.length})
+              </h2>
+              {reviewIssues.length === 0 ? (
+                <p className="text-[12px] text-[var(--text-4)] py-2">
+                  No issues are currently in the In Review state.
+                </p>
+              ) : (
+                <div className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
+                  {reviewIssues.map((iss) => (
+                    <Link
+                      key={iss.id}
+                      href={
+                        iss.team?.key
+                          ? `/team/${iss.team.key}/issues`
+                          : "/my-issues"
+                      }
+                      className="flex items-center justify-between gap-3 py-2.5 px-1 hover:bg-[var(--bg-hover)] rounded transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <IssueStatusIcon
+                          status={iss.status}
+                          className="h-3.5 w-3.5 shrink-0"
+                        />
+                        <span className="font-mono text-[11px] text-[var(--text-4)] shrink-0">
+                          {iss.identifier}
+                        </span>
+                        <span className="truncate text-[13px] text-[var(--text-2)]">
+                          {iss.title}
+                        </span>
+                      </div>
+                      <ChevronRight className="h-3.5 w-3.5 text-[var(--text-4)] shrink-0" />
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+      ) : (
+        /* Main Content */
+        <div className="relative flex flex-1 flex-col overflow-y-auto bg-[var(--bg)]">
         <div className="mx-auto flex w-full max-w-[1160px] flex-1 items-center px-6 py-10 lg:px-10">
           <div className="grid w-full grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
             {/* Left Column: Intro + CTAs + Feature List */}
@@ -199,13 +365,14 @@ export function ReviewsView() {
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
+                  disabled={connectGithub.isPending}
                   onClick={() =>
-                    toast.info("GitHub integration coming soon", {
-                      description:
-                        "Backend OAuth & PR sync will be wired in the next phase.",
+                    connectGithub.mutate({
+                      workspaceId: activeWorkspace?.id,
+                      returnTo: "/reviews",
                     })
                   }
-                  className="flex h-8 items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-3.5 text-[12px] font-medium text-[var(--text)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer"
+                  className="flex h-8 items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-3.5 text-[12px] font-medium text-[var(--text)] hover:bg-[var(--accent-hover)] disabled:opacity-50 transition-colors cursor-pointer"
                 >
                   <svg
                     className="h-3.5 w-3.5 fill-current"
@@ -503,6 +670,7 @@ export function ReviewsView() {
           <Info className="h-3.5 w-3.5" strokeWidth={1.5} />
         </div>
       </div>
+      )}
     </WorkspaceShell>
   );
 }

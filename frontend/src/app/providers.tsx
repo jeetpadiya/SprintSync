@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
 import { authApi } from "@/features/auth/api/auth-api";
+import { RealtimeProvider } from "@/features/realtime/realtime-provider";
 import { useAuthStore } from "@/store/useAuthStore";
 
 /**
@@ -54,7 +55,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthHydration>{children}</AuthHydration>
+      <AuthHydration>
+        <RealtimeProvider>{children}</RealtimeProvider>
+      </AuthHydration>
       <Toaster
         theme="dark"
         position="bottom-right"

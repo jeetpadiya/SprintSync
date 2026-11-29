@@ -216,6 +216,108 @@ export const documents = pgTable("documents", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
+// 12. Issue Comments Table (Discussion threads inside Issue Inspector)
+export const issueComments = pgTable("issue_comments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  issueId: uuid("issue_id")
+    .references(() => issues.id, { onDelete: "cascade" })
+    .notNull(),
+  authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
+  body: text("body").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+// 13. Issue Activity Log Table (Field changes, assignments, relations)
+export const issueActivities = pgTable("issue_activities", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  issueId: uuid("issue_id")
+    .references(() => issues.id, { onDelete: "cascade" })
+    .notNull(),
+  actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
+  type: varchar("type", { length: 50 }).notNull(),
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+// 14. GitHub App Workspace Connections
+export const githubConnections = pgTable(
+  "github_connections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .references(() => workspaces.id, { onDelete: "cascade" })
+      .notNull(),
+    installationId: varchar("installation_id", { length: 64 }).notNull(),
+    accountLogin: varchar("account_login", { length: 255 }).notNull(),
+    accountType: varchar("account_type", { length: 50 }).default("User").notNull(),
+    connectedBy: uuid("connected_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("github_connections_workspace_idx").on(table.workspaceId)]
+);
+
+// 15. GitHub Repositories linked to a workspace connection
+export const githubRepositories = pgTable(
+  "github_repositories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .references(() => workspaces.id, { onDelete: "cascade" })
+      .notNull(),
+    connectionId: uuid("connection_id")
+      .references(() => githubConnections.id, { onDelete: "cascade" })
+      .notNull(),
+    githubRepoId: varchar("github_repo_id", { length: 64 }).notNull(),
+    fullName: varchar("full_name", { length: 255 }).notNull(),
+    name: varchar("name", { length: 255 }).notNull(),
+    isPrivate: boolean("is_private").default(false).notNull(),
+    defaultBranch: varchar("default_branch", { length: 120 }).default("main").notNull(),
+    teamId: uuid("team_id").references(() => teams.id, { onDelete: "set null" }),
+    syncEnabled: boolean("sync_enabled").default(true).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("github_repos_workspace_repo_idx").on(
+      table.workspaceId,
+      table.githubRepoId
+    ),
+  ]
+);
+
+// 16. Issue <-> GitHub Pull Requests Links
+export const issuePullRequests = pgTable(
+  "issue_pull_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .references(() => workspaces.id, { onDelete: "cascade" })
+      .notNull(),
+    issueId: uuid("issue_id")
+      .references(() => issues.id, { onDelete: "cascade" })
+      .notNull(),
+    repoFullName: varchar("repo_full_name", { length: 255 }).notNull(),
+    prNumber: integer("pr_number").notNull(),
+    title: varchar("title", { length: 500 }).notNull(),
+    url: text("url").notNull(),
+    branchName: varchar("branch_name", { length: 255 }),
+    state: varchar("state", { length: 30 }).default("OPEN").notNull(), // OPEN, DRAFT, MERGED, CLOSED
+    authorLogin: varchar("author_login", { length: 255 }),
+    authorAvatarUrl: text("author_avatar_url"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("issue_prs_issue_repo_num_idx").on(
+      table.issueId,
+      table.repoFullName,
+      table.prNumber
+    ),
+  ]
+);
+
 // Relations
 export const usersRelations = relations(users, ({ many }) => ({
   refreshTokens: many(refreshTokens),
@@ -288,6 +390,16 @@ export type IssueRelation = typeof issueRelations.$inferSelect;
 export type NewIssueRelation = typeof issueRelations.$inferInsert;
 export type Document = typeof documents.$inferSelect;
 export type NewDocument = typeof documents.$inferInsert;
+export type IssueComment = typeof issueComments.$inferSelect;
+export type NewIssueComment = typeof issueComments.$inferInsert;
+export type IssueActivity = typeof issueActivities.$inferSelect;
+export type NewIssueActivity = typeof issueActivities.$inferInsert;
+export type GithubConnection = typeof githubConnections.$inferSelect;
+export type NewGithubConnection = typeof githubConnections.$inferInsert;
+export type GithubRepository = typeof githubRepositories.$inferSelect;
+export type NewGithubRepository = typeof githubRepositories.$inferInsert;
+export type IssuePullRequest = typeof issuePullRequests.$inferSelect;
+export type NewIssuePullRequest = typeof issuePullRequests.$inferInsert;
 export type Project = typeof projects.$inferSelect;
 export type NewProject = typeof projects.$inferInsert;
 export type Cycle = typeof cycles.$inferSelect;

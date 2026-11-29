@@ -91,6 +91,16 @@ export const updateTeamMemberRoleSchema = z.object({
   role: teamMemberRoleEnum,
 });
 
+export const createCommentSchema = z.object({
+  body: z
+    .string()
+    .trim()
+    .min(1, "Comment cannot be empty")
+    .max(5000, "Comment must not exceed 5000 characters"),
+});
+
+export const updateCommentSchema = createCommentSchema;
+
 export type CreateTeamInput = z.infer<typeof createTeamSchema>;
 export type AddTeamMemberInput = z.infer<typeof addTeamMemberSchema>;
 export type UpdateTeamMemberRoleInput = z.infer<typeof updateTeamMemberRoleSchema>;
