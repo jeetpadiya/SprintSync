@@ -11,7 +11,12 @@ export interface CreateIssueOptions {
   defaultParentIdentifier?: string | null;
 }
 
-export type CommandMenuPage = "root" | "status" | "priority" | "assignee";
+export type CommandMenuPage =
+  | "root"
+  | "status"
+  | "priority"
+  | "assignee"
+  | "workspace";
 
 interface ModalState {
   isCreateIssueOpen: boolean;

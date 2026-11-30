@@ -46,6 +46,7 @@ export interface Project {
 }
 
 export interface CreateProjectInput {
+  workspaceId?: string;
   name: string;
   summary?: string | null;
   description?: string | null;

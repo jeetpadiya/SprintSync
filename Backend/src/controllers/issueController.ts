@@ -20,6 +20,14 @@ import {
 import { emitWorkspaceEvent, getSourceSocketId } from "../socket.js";
 import { recordIssueActivities } from "./commentController.js";
 import {
+  CreateNotificationInput,
+  createNotifications,
+} from "../services/notificationService.js";
+import {
+  deleteWorkspaceEmbedding,
+  indexIssueById,
+} from "../services/ragService.js";
+import {
   WORKSPACE_WRITE_ROLES,
   assertWorkspaceRole,
   resolveWorkspaceAccess,
@@ -579,12 +587,31 @@ export const createIssue = async (
       },
     ]);
 
+    if (newIssue.assigneeId && newIssue.assigneeId !== req.user.id) {
+      await createNotifications([
+        {
+          workspaceId: updatedTeam.workspaceId,
+          recipientId: newIssue.assigneeId,
+          actorId: req.user.id,
+          issueId: newIssue.id,
+          type: "ISSUE_ASSIGNED",
+          title: `${newIssue.identifier} · ${newIssue.title}`,
+          body: "Assigned this issue to you",
+          metadata: { issueIdentifier: newIssue.identifier },
+        },
+      ]);
+    }
+
     emitWorkspaceEvent(updatedTeam.workspaceId, "issue:created", {
       workspaceId: updatedTeam.workspaceId,
       teamId: updatedTeam.id,
       issue: populatedNewIssue,
       actorId: req.user.id,
       sourceSocketId: getSourceSocketId(req),
+    });
+
+    void indexIssueById(newIssue.id).catch((err) => {
+      console.error("Background issue indexing error (create):", err);
     });
 
     return res.status(201).json({
@@ -806,6 +833,47 @@ export const updateIssue = async (
 
     await recordIssueActivities(activityEntries);
 
+    const notifEntries: CreateNotificationInput[] = [];
+    if (
+      data.assigneeId &&
+      data.assigneeId !== existingIssue.assigneeId &&
+      data.assigneeId !== req.user.id
+    ) {
+      notifEntries.push({
+        workspaceId: updatedIssue.workspaceId,
+        recipientId: data.assigneeId,
+        actorId: req.user.id,
+        issueId: updatedIssue.id,
+        type: "ISSUE_ASSIGNED",
+        title: `${updatedIssue.identifier} · ${updatedIssue.title}`,
+        body: "Assigned this issue to you",
+        metadata: { issueIdentifier: updatedIssue.identifier },
+      });
+    }
+
+    if (data.status !== undefined && data.status !== existingIssue.status) {
+      const watcherIds = [existingIssue.assigneeId, existingIssue.creatorId];
+      for (const watcherId of watcherIds) {
+        if (!watcherId || watcherId === req.user.id) continue;
+        notifEntries.push({
+          workspaceId: updatedIssue.workspaceId,
+          recipientId: watcherId,
+          actorId: req.user.id,
+          issueId: updatedIssue.id,
+          type: "ISSUE_STATUS_CHANGED",
+          title: `${updatedIssue.identifier} · ${updatedIssue.title}`,
+          body: `Changed status from ${existingIssue.status} to ${data.status}`,
+          metadata: {
+            issueIdentifier: updatedIssue.identifier,
+            fromStatus: existingIssue.status,
+            toStatus: data.status,
+          },
+        });
+      }
+    }
+
+    await createNotifications(notifEntries);
+
     emitWorkspaceEvent(updatedIssue.workspaceId, "issue:updated", {
       workspaceId: updatedIssue.workspaceId,
       teamId: updatedIssue.teamId,
@@ -813,6 +881,10 @@ export const updateIssue = async (
       issue: updatedIssue,
       actorId: req.user.id,
       sourceSocketId: getSourceSocketId(req),
+    });
+
+    void indexIssueById(updatedIssue.id).catch((err) => {
+      console.error("Background issue indexing error (update):", err);
     });
 
     return res.status(200).json({
@@ -880,6 +952,12 @@ export const deleteIssue = async (
 
     await db.delete(issues).where(eq(issues.id, id));
     const deleted = existing;
+
+    void deleteWorkspaceEmbedding(deleted.workspaceId, "ISSUE", deleted.id).catch(
+      (err) => {
+        console.error("Background issue embedding delete error:", err);
+      }
+    );
 
     emitWorkspaceEvent(deleted.workspaceId, "issue:deleted", {
       workspaceId: deleted.workspaceId,

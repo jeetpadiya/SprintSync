@@ -159,6 +159,9 @@ export function initSocketServer(httpServer: HttpServer): Server {
   io.on("connection", (socket: Socket) => {
     const authData = socket.data as AuthenticatedSocketData;
 
+    // Join personal user room for targeted notifications
+    socket.join(`user:${authData.user.userId}`);
+
     // Join rooms for all workspaces the user belongs to
     for (const workspaceId of authData.workspaceIds) {
       socket.join(`workspace:${workspaceId}`);
@@ -245,4 +248,13 @@ export function emitWorkspaceEvent(
 ): void {
   if (!ioInstance || !workspaceId) return;
   ioInstance.to(`workspace:${workspaceId}`).emit(event, payload);
+}
+
+export function emitUserEvent(
+  userId: string,
+  event: string,
+  payload: unknown
+): void {
+  if (!ioInstance || !userId) return;
+  ioInstance.to(`user:${userId}`).emit(event, payload);
 }

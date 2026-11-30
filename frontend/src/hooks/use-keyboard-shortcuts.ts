@@ -56,12 +56,15 @@ export function useKeyboardShortcuts() {
 
   const gChordActiveRef = useRef(false);
   const gChordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const oChordActiveRef = useRef(false);
+  const oChordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const anyModalOpen = isCreateIssueOpen || isCommandMenuOpen;
 
   useEffect(() => {
     return () => {
       if (gChordTimerRef.current) clearTimeout(gChordTimerRef.current);
+      if (oChordTimerRef.current) clearTimeout(oChordTimerRef.current);
     };
   }, []);
 
@@ -171,6 +174,40 @@ export function useKeyboardShortcuts() {
       enableOnFormTags: false,
     },
     [anyModalOpen]
+  );
+
+  // O -> arm 'O then W' workspace switcher chord
+  useHotkeys(
+    "o",
+    (e) => {
+      if (anyModalOpen || isEditableElement(e.target)) return;
+      oChordActiveRef.current = true;
+      if (oChordTimerRef.current) clearTimeout(oChordTimerRef.current);
+      oChordTimerRef.current = setTimeout(() => {
+        oChordActiveRef.current = false;
+      }, 900);
+    },
+    {
+      enableOnFormTags: false,
+    },
+    [anyModalOpen]
+  );
+
+  // W -> open Switch Workspace menu when preceded by 'O'
+  useHotkeys(
+    "w",
+    (e) => {
+      if (anyModalOpen || isEditableElement(e.target)) return;
+      if (!oChordActiveRef.current) return;
+      e.preventDefault();
+      oChordActiveRef.current = false;
+      if (oChordTimerRef.current) clearTimeout(oChordTimerRef.current);
+      openCommandMenu("workspace");
+    },
+    {
+      enableOnFormTags: false,
+    },
+    [anyModalOpen, openCommandMenu]
   );
 
   // P -> Quick Priority picker for selected issue

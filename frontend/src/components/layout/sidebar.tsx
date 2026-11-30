@@ -7,7 +7,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { authApi } from "@/features/auth/api/auth-api";
 import { useCreateTeam, useTeams } from "@/features/issues/hooks/use-issues";
-import { useAuthStore } from "@/store/useAuthStore";
+import { useNotifications } from "@/features/notifications/hooks/use-notifications";
+import { useActiveWorkspace, useAuthStore } from "@/store/useAuthStore";
 import { useModalStore } from "@/store/useModalStore";
 import {
   Inbox,
@@ -34,15 +35,14 @@ export function Sidebar() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user, clearAuth, isAuthenticated } = useAuthStore();
+  const { workspaces, activeWorkspace, setActiveWorkspaceId } =
+    useActiveWorkspace();
   const { openCreateIssue, openCommandMenu } = useModalStore();
   const { data: teams = [] } = useTeams(undefined, isAuthenticated);
   const createTeam = useCreateTeam();
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [switchWorkspaceOpen, setSwitchWorkspaceOpen] = useState(false);
-  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(
-    null
-  );
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const [workspaceOpen, setWorkspaceOpen] = useState(true);
@@ -63,9 +63,12 @@ export function Sidebar() {
   const isProjectsActive = pathname.startsWith("/projects");
   const isViewsActive = pathname.startsWith("/views");
 
-  const workspaces = user?.workspaces ?? [];
-  const activeWorkspace =
-    workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
+  const { data: inboxData } = useNotifications(
+    "all",
+    activeWorkspace?.id,
+    isAuthenticated
+  );
+  const unreadInboxCount = inboxData?.unreadCount ?? 0;
   const workspaceName = activeWorkspace?.name || user?.name || "Workspace";
   const workspaceMonogram =
     workspaceName
@@ -219,6 +222,12 @@ export function Sidebar() {
                               setActiveWorkspaceId(ws.id);
                               setSwitchWorkspaceOpen(false);
                               setMenuOpen(false);
+                              if (
+                                pathname.startsWith("/team/") ||
+                                pathname.startsWith("/projects/")
+                              ) {
+                                router.push("/");
+                              }
                               toast.success(`Switched to ${ws.name}`);
                             }}
                             className="flex h-8 w-full items-center justify-between rounded-[6px] px-2 text-[12px] text-[var(--text-2)] hover:bg-[rgba(255,255,255,0.08)] hover:text-[var(--text)] cursor-pointer"
@@ -302,14 +311,21 @@ export function Sidebar() {
         {/* Item: Inbox */}
         <Link
           href="/"
-          className={`flex h-7 w-full items-center gap-2 rounded-[var(--radius)] px-2 text-[13px] transition-colors duration-100 ease-out cursor-pointer ${
+          className={`flex h-7 w-full items-center justify-between rounded-[var(--radius)] px-2 text-[13px] transition-colors duration-100 ease-out cursor-pointer ${
             isInboxActive
               ? "bg-[rgba(255,255,255,0.06)] text-[var(--text)] font-medium"
               : "text-[var(--text-3)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-2)]"
           }`}
         >
-          <Inbox className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-          <span>Inbox</span>
+          <span className="flex items-center gap-2">
+            <Inbox className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+            <span>Inbox</span>
+          </span>
+          {unreadInboxCount > 0 && (
+            <span className="rounded bg-[var(--accent)]/20 px-1.5 py-0.2 text-[10px] font-medium text-[var(--accent)]">
+              {unreadInboxCount > 99 ? "99+" : unreadInboxCount}
+            </span>
+          )}
         </Link>
 
         {/* Item: My Issues */}

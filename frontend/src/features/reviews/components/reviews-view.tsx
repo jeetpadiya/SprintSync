@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { WorkspaceShell } from "@/components/layout/workspace-shell";
-import { useAuthStore } from "@/store/useAuthStore";
+import { useActiveWorkspace, useAuthStore } from "@/store/useAuthStore";
 import {
   useConnectGithub,
   useGithubStatus,
@@ -137,7 +137,7 @@ const DIFF_FILES: DiffFile[] = [
 
 export function ReviewsView() {
   const { user, isAuthenticated } = useAuthStore();
-  const activeWorkspace = user?.workspaces?.[0];
+  const { activeWorkspace } = useActiveWorkspace();
   const { data: githubStatus, isLoading: githubLoading } = useGithubStatus(
     activeWorkspace?.id,
     isAuthenticated

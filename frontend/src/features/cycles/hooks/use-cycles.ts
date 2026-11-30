@@ -5,17 +5,21 @@ import { toast } from "sonner";
 import { cyclesApi } from "../api/cycles-api";
 import { CreateCycleInput } from "@/types/cycle.types";
 import { issueKeys } from "@/features/issues/hooks/use-issues";
+import { useActiveWorkspace } from "@/store/useAuthStore";
 
 export const cycleKeys = {
   all: ["cycles"] as const,
-  team: (teamId?: string) => [...cycleKeys.all, teamId ?? "all"] as const,
+  team: (teamId?: string, workspaceId?: string) =>
+    [...cycleKeys.all, teamId ?? "all", workspaceId ?? "default"] as const,
 };
 
 export function useCycles(teamId?: string, enabled = true) {
+  const { activeWorkspaceId } = useActiveWorkspace();
+
   return useQuery({
-    queryKey: cycleKeys.team(teamId),
+    queryKey: cycleKeys.team(teamId, activeWorkspaceId),
     queryFn: async () => {
-      const res = await cyclesApi.getCycles(teamId);
+      const res = await cyclesApi.getCycles(teamId, activeWorkspaceId);
       return res.cycles ?? [];
     },
     enabled,

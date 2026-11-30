@@ -8,6 +8,9 @@ import documentRoutes from "./documentRoutes.js";
 import projectRoutes from "./projectRoutes.js";
 import cycleRoutes from "./cycleRoutes.js";
 import githubRoutes from "./githubRoutes.js";
+import notificationRoutes from "./notificationRoutes.js";
+import agentRoutes from "./agentRoutes.js";
+import viewRoutes from "./viewRoutes.js";
 import { db } from "../db/db.js";
 import { users } from "../db/schema.js";
 import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
@@ -45,6 +48,15 @@ router.use("/cycles", cycleRoutes);
 
 // GitHub Integration Routes: /api/integrations/github/*
 router.use("/integrations/github", githubRoutes);
+
+// Notification Routes: /api/notifications/*
+router.use("/notifications", notificationRoutes);
+
+// Agent Hybrid RAG Routes: /api/agent/*
+router.use("/agent", agentRoutes);
+
+// Persistent Saved Views Routes: /api/views/*
+router.use("/views", viewRoutes);
 
 // Users admin endpoint: GET /api/users (Protected, ADMIN only, no sensitive fields)
 router.get(

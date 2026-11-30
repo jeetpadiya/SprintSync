@@ -85,6 +85,7 @@ export function CreateWorkspaceForm() {
           ],
         });
       }
+      useAuthStore.getState().setActiveWorkspaceId(res.workspace.id);
 
       // Redirect to onboarding profile setup
       router.replace("/onboarding");

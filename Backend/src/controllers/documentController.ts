@@ -13,6 +13,10 @@ import {
   resolveWorkspaceAccess,
   uuidSchema,
 } from "../utils/rbac.js";
+import {
+  deleteWorkspaceEmbedding,
+  indexDocumentById,
+} from "../services/ragService.js";
 
 /**
  * GET /api/documents
@@ -228,6 +232,12 @@ export const createDocument = async (
       .where(eq(users.id, req.user.id))
       .limit(1);
 
+    if (created?.id) {
+      void indexDocumentById(created.id).catch((err) => {
+        console.error("Background document indexing error (create):", err);
+      });
+    }
+
     return res.status(201).json({
       success: true,
       document: {
@@ -318,6 +328,10 @@ export const updateDocument = async (
       });
     }
 
+    void indexDocumentById(updated.id).catch((err) => {
+      console.error("Background document indexing error (update):", err);
+    });
+
     return res.status(200).json({
       success: true,
       document: updated,
@@ -373,6 +387,14 @@ export const deleteDocument = async (
     if (!role) return;
 
     await db.delete(documents).where(eq(documents.id, id));
+
+    void deleteWorkspaceEmbedding(
+      existing.workspaceId,
+      "DOCUMENT",
+      existing.id
+    ).catch((err) => {
+      console.error("Background document embedding delete error:", err);
+    });
 
     return res.status(200).json({
       success: true,

@@ -10,10 +10,12 @@ export const documentsApi = {
   getDocuments: (filters?: {
     search?: string;
     creatorId?: string;
+    workspaceId?: string;
   }): Promise<{ success: boolean; documents: DocumentItem[] }> => {
     const params = new URLSearchParams();
     if (filters?.search) params.set("search", filters.search);
     if (filters?.creatorId) params.set("creatorId", filters.creatorId);
+    if (filters?.workspaceId) params.set("workspaceId", filters.workspaceId);
     const qs = params.toString();
     const url = qs ? `${ENDPOINTS.DOCUMENTS}?${qs}` : ENDPOINTS.DOCUMENTS;
     return apiClient<{ success: boolean; documents: DocumentItem[] }>(url, {
