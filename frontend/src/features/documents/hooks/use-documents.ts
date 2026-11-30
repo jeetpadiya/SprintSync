@@ -8,24 +8,34 @@ import {
   DocumentItem,
   UpdateDocumentInput,
 } from "@/types/document.types";
+import { useActiveWorkspace } from "@/store/useAuthStore";
 
 export const documentKeys = {
   all: ["documents"] as const,
   lists: () => [...documentKeys.all, "list"] as const,
-  list: (filters?: { search?: string; creatorId?: string }) =>
-    [...documentKeys.lists(), filters ?? {}] as const,
+  list: (filters?: {
+    search?: string;
+    creatorId?: string;
+    workspaceId?: string;
+  }) => [...documentKeys.lists(), filters ?? {}] as const,
   details: () => [...documentKeys.all, "detail"] as const,
   detail: (id: string) => [...documentKeys.details(), id] as const,
 };
 
 export function useDocuments(
-  filters?: { search?: string; creatorId?: string },
+  filters?: { search?: string; creatorId?: string; workspaceId?: string },
   enabled = true
 ) {
+  const { activeWorkspaceId } = useActiveWorkspace();
+  const mergedFilters = {
+    ...filters,
+    workspaceId: filters?.workspaceId ?? activeWorkspaceId,
+  };
+
   return useQuery({
-    queryKey: documentKeys.list(filters),
+    queryKey: documentKeys.list(mergedFilters),
     queryFn: async () => {
-      const res = await documentsApi.getDocuments(filters);
+      const res = await documentsApi.getDocuments(mergedFilters);
       return res.documents ?? [];
     },
     enabled,
@@ -45,10 +55,14 @@ export function useDocument(id: string | null, enabled = true) {
 
 export function useCreateDocument() {
   const queryClient = useQueryClient();
+  const { activeWorkspaceId } = useActiveWorkspace();
 
   return useMutation({
     mutationFn: (input: CreateDocumentInput = {}) =>
-      documentsApi.createDocument(input),
+      documentsApi.createDocument({
+        ...input,
+        workspaceId: input.workspaceId ?? activeWorkspaceId,
+      }),
     onSuccess: (res) => {
       if (res.document?.id) {
         queryClient.setQueryData(

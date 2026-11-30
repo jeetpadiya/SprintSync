@@ -28,6 +28,50 @@ export const loginSchema = z.object({
     .min(1, "Password is required"),
 });
 
+export const otpRequestSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .email("Invalid email address"),
+});
+
+export const otpVerifySchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .email("Invalid email address"),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Please enter the 6-digit verification code"),
+});
+
+export const forgotPasswordSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .email("Invalid email address"),
+});
+
+export const resetPasswordSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .email("Invalid email address"),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Please enter the 6-digit verification code"),
+  newPassword: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .max(128, "Password must not exceed 128 characters"),
+});
+
 export const updateProfileSchema = z.object({
   name: z
     .string()

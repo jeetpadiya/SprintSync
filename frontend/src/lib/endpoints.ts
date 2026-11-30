@@ -6,6 +6,11 @@ export const ENDPOINTS = {
   AUTH: {
     REGISTER: `${API_BASE_URL}/auth/register`,
     LOGIN: `${API_BASE_URL}/auth/login`,
+    GOOGLE: `${API_BASE_URL}/auth/google`,
+    OTP_REQUEST: `${API_BASE_URL}/auth/otp/request`,
+    OTP_VERIFY: `${API_BASE_URL}/auth/otp/verify`,
+    FORGOT_PASSWORD: `${API_BASE_URL}/auth/forgot-password`,
+    RESET_PASSWORD: `${API_BASE_URL}/auth/reset-password`,
     LOGOUT: `${API_BASE_URL}/auth/logout`,
     REFRESH: `${API_BASE_URL}/auth/refresh`,
     ME: `${API_BASE_URL}/auth/me`,
@@ -22,6 +27,7 @@ export const ENDPOINTS = {
   DOCUMENTS: `${API_BASE_URL}/documents`,
   PROJECTS: `${API_BASE_URL}/projects`,
   CYCLES: `${API_BASE_URL}/cycles`,
+  NOTIFICATIONS: `${API_BASE_URL}/notifications`,
   INTEGRATIONS: {
     GITHUB: {
       CONNECT: `${API_BASE_URL}/integrations/github/connect`,
@@ -31,6 +37,8 @@ export const ENDPOINTS = {
       DISCONNECT: `${API_BASE_URL}/integrations/github`,
     },
   },
+  AGENT: `${API_BASE_URL}/agent`,
+  VIEWS: `${API_BASE_URL}/views`,
   HEALTH: `${API_BASE_URL}/health`,
   USERS: `${API_BASE_URL}/users`,
 } as const;

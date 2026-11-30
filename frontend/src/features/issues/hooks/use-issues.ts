@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { issuesApi } from "@/features/issues/api/issues-api";
 import { workspaceApi } from "@/features/workspaces/api/workspace-api";
+import { useActiveWorkspace } from "@/store/useAuthStore";
 import {
   CreateIssueInput,
   Issue,
@@ -29,10 +30,19 @@ export const issueKeys = {
 };
 
 export function useIssues(filters?: Record<string, string>, enabled = true) {
+  const { activeWorkspaceId } = useActiveWorkspace();
+  const resolvedFilters: Record<string, string> | undefined =
+    activeWorkspaceId || (filters && Object.keys(filters).length > 0)
+      ? {
+          ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}),
+          ...filters,
+        }
+      : undefined;
+
   return useQuery({
-    queryKey: issueKeys.list(filters),
+    queryKey: issueKeys.list(resolvedFilters),
     queryFn: async () => {
-      const res = await issuesApi.getIssues(filters);
+      const res = await issuesApi.getIssues(resolvedFilters);
       return res.issues ?? [];
     },
     enabled,
@@ -51,10 +61,13 @@ export function useIssue(id: string | null, enabled = true) {
 }
 
 export function useTeams(workspaceId?: string, enabled = true) {
+  const { activeWorkspaceId } = useActiveWorkspace();
+  const resolvedWorkspaceId = workspaceId ?? activeWorkspaceId;
+
   return useQuery({
-    queryKey: issueKeys.teams(workspaceId),
+    queryKey: issueKeys.teams(resolvedWorkspaceId),
     queryFn: async () => {
-      const res = await issuesApi.getTeams(workspaceId);
+      const res = await issuesApi.getTeams(resolvedWorkspaceId);
       return res.teams ?? [];
     },
     enabled,
@@ -63,10 +76,14 @@ export function useTeams(workspaceId?: string, enabled = true) {
 
 export function useCreateTeam() {
   const queryClient = useQueryClient();
+  const { activeWorkspaceId } = useActiveWorkspace();
 
   return useMutation({
     mutationFn: (data: { name: string; key: string; workspaceId?: string }) =>
-      issuesApi.createTeam(data),
+      issuesApi.createTeam({
+        ...data,
+        workspaceId: data.workspaceId ?? activeWorkspaceId,
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["teams"] });
       toast.success("Team created");
@@ -165,10 +182,13 @@ export function useRemoveTeamMember() {
 }
 
 export function useLabels(workspaceId?: string, enabled = true) {
+  const { activeWorkspaceId } = useActiveWorkspace();
+  const resolvedWorkspaceId = workspaceId ?? activeWorkspaceId;
+
   return useQuery({
-    queryKey: issueKeys.labels(workspaceId),
+    queryKey: issueKeys.labels(resolvedWorkspaceId),
     queryFn: async () => {
-      const res = await issuesApi.getLabels(workspaceId);
+      const res = await issuesApi.getLabels(resolvedWorkspaceId);
       return res.labels ?? [];
     },
     enabled,
@@ -176,10 +196,13 @@ export function useLabels(workspaceId?: string, enabled = true) {
 }
 
 export function useWorkspaceMembers(workspaceId?: string, enabled = true) {
+  const { activeWorkspaceId } = useActiveWorkspace();
+  const resolvedWorkspaceId = workspaceId ?? activeWorkspaceId;
+
   return useQuery({
-    queryKey: issueKeys.members(workspaceId),
+    queryKey: issueKeys.members(resolvedWorkspaceId),
     queryFn: async () => {
-      const res = await workspaceApi.getMembers(workspaceId);
+      const res = await workspaceApi.getMembers(resolvedWorkspaceId);
       return res.members ?? [];
     },
     enabled,
@@ -188,6 +211,7 @@ export function useWorkspaceMembers(workspaceId?: string, enabled = true) {
 
 export function useUpdateWorkspaceMemberRole() {
   const queryClient = useQueryClient();
+  const { activeWorkspaceId } = useActiveWorkspace();
 
   return useMutation({
     mutationFn: ({
@@ -198,7 +222,12 @@ export function useUpdateWorkspaceMemberRole() {
       userId: string;
       role: WorkspaceRole;
       workspaceId?: string;
-    }) => workspaceApi.updateMemberRole(userId, role, workspaceId),
+    }) =>
+      workspaceApi.updateMemberRole(
+        userId,
+        role,
+        workspaceId ?? activeWorkspaceId
+      ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["workspace-members"] });
       toast.success("Workspace role updated");
@@ -213,6 +242,7 @@ export function useUpdateWorkspaceMemberRole() {
 
 export function useRemoveWorkspaceMember() {
   const queryClient = useQueryClient();
+  const { activeWorkspaceId } = useActiveWorkspace();
 
   return useMutation({
     mutationFn: ({
@@ -221,7 +251,7 @@ export function useRemoveWorkspaceMember() {
     }: {
       userId: string;
       workspaceId?: string;
-    }) => workspaceApi.removeMember(userId, workspaceId),
+    }) => workspaceApi.removeMember(userId, workspaceId ?? activeWorkspaceId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["workspace-members"] });
       queryClient.invalidateQueries({ queryKey: ["teams"] });
@@ -238,9 +268,14 @@ export function useRemoveWorkspaceMember() {
 
 export function useCreateIssue() {
   const queryClient = useQueryClient();
+  const { activeWorkspaceId } = useActiveWorkspace();
 
   return useMutation({
-    mutationFn: (input: CreateIssueInput) => issuesApi.createIssue(input),
+    mutationFn: (input: CreateIssueInput) =>
+      issuesApi.createIssue({
+        ...input,
+        workspaceId: input.workspaceId ?? activeWorkspaceId,
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: issueKeys.all });
       queryClient.invalidateQueries({ queryKey: ["projects"] });

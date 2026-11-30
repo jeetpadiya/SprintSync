@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ENDPOINTS } from "@/lib/endpoints";
 import { disconnectSocket, getOrCreateSocket, getSocket } from "@/lib/socket";
 import { issueKeys } from "@/features/issues/hooks/use-issues";
+import { notificationKeys } from "@/features/notifications/hooks/use-notifications";
 import { useAuthStore } from "@/store/useAuthStore";
 import { IssueViewer, usePresenceStore } from "@/store/usePresenceStore";
 
@@ -124,6 +125,17 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       queryClient.invalidateQueries({ queryKey: issueKeys.all });
     };
 
+    const handleNotificationEvent = () => {
+      queryClient.invalidateQueries({ queryKey: notificationKeys.all });
+    };
+
+    const handleViewChanged = (payload: TeamChangedPayload) => {
+      if (payload?.sourceSocketId && payload.sourceSocketId === socket.id) {
+        return;
+      }
+      queryClient.invalidateQueries({ queryKey: ["views"] });
+    };
+
     const handleIssuePresence = (payload: IssuePresencePayload) => {
       if (!payload?.issueId) return;
       setIssueViewers(payload.issueId, payload.viewers ?? []);
@@ -139,6 +151,9 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     socket.on("issue:comment_changed", handleCommentEvent);
     socket.on("team:changed", handleTeamChanged);
     socket.on("github:changed", handleGithubChanged);
+    socket.on("notification:created", handleNotificationEvent);
+    socket.on("notification:updated", handleNotificationEvent);
+    socket.on("view:changed", handleViewChanged);
     socket.on("issue:presence", handleIssuePresence);
 
     if (!socket.connected) {
@@ -158,6 +173,9 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       socket.off("issue:comment_changed", handleCommentEvent);
       socket.off("team:changed", handleTeamChanged);
       socket.off("github:changed", handleGithubChanged);
+      socket.off("notification:created", handleNotificationEvent);
+      socket.off("notification:updated", handleNotificationEvent);
+      socket.off("view:changed", handleViewChanged);
       socket.off("issue:presence", handleIssuePresence);
     };
   }, [

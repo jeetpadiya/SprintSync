@@ -19,6 +19,7 @@ export interface DocumentItem {
 }
 
 export interface CreateDocumentInput {
+  workspaceId?: string;
   title?: string;
   teamId?: string | null;
   icon?: string | null;

@@ -208,3 +208,29 @@ export interface WorkspacePullRequest extends IssuePullRequest {
   issueTitle: string;
   issueStatus: IssueStatus;
 }
+
+export type NotificationType =
+  | "ISSUE_ASSIGNED"
+  | "ISSUE_STATUS_CHANGED"
+  | "ISSUE_COMMENT"
+  | "ISSUE_MENTIONED"
+  | "PR_LINKED"
+  | "PR_MERGED";
+
+export interface AppNotification {
+  id: string;
+  workspaceId: string;
+  recipientId: string;
+  actorId?: string | null;
+  issueId?: string | null;
+  type: NotificationType | string;
+  title: string;
+  body?: string | null;
+  metadata: Record<string, unknown> | null;
+  isRead: boolean;
+  isArchived: boolean;
+  readAt?: string | null;
+  createdAt: string;
+  actor: IssueAssignee | null;
+  issue: IssueReference | null;
+}

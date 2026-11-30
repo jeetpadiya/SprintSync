@@ -4,19 +4,28 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { githubApi } from "@/features/integrations/api/github-api";
 import { issueKeys } from "@/features/issues/hooks/use-issues";
+import { useActiveWorkspace } from "@/store/useAuthStore";
 
 export function useGithubStatus(workspaceId?: string, enabled = true) {
+  const { activeWorkspaceId } = useActiveWorkspace();
+  const resolvedWorkspaceId = workspaceId ?? activeWorkspaceId;
+
   return useQuery({
-    queryKey: ["github-status", workspaceId ?? "default"],
-    queryFn: () => githubApi.getStatus(workspaceId),
+    queryKey: ["github-status", resolvedWorkspaceId ?? "default"],
+    queryFn: () => githubApi.getStatus(resolvedWorkspaceId),
     enabled,
   });
 }
 
 export function useConnectGithub() {
+  const { activeWorkspaceId } = useActiveWorkspace();
+
   return useMutation({
     mutationFn: (params?: { workspaceId?: string; returnTo?: string }) =>
-      githubApi.getConnectUrl(params),
+      githubApi.getConnectUrl({
+        ...params,
+        workspaceId: params?.workspaceId ?? activeWorkspaceId,
+      }),
     onSuccess: (res) => {
       if (res.installUrl && typeof window !== "undefined") {
         window.location.href = res.installUrl;
@@ -55,9 +64,11 @@ export function useUpdateGithubRepo() {
 
 export function useSyncGithub() {
   const queryClient = useQueryClient();
+  const { activeWorkspaceId } = useActiveWorkspace();
 
   return useMutation({
-    mutationFn: (workspaceId?: string) => githubApi.syncNow(workspaceId),
+    mutationFn: (workspaceId?: string) =>
+      githubApi.syncNow(workspaceId ?? activeWorkspaceId),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ["github-status"] });
       queryClient.invalidateQueries({ queryKey: issueKeys.all });
@@ -75,9 +86,11 @@ export function useSyncGithub() {
 
 export function useDisconnectGithub() {
   const queryClient = useQueryClient();
+  const { activeWorkspaceId } = useActiveWorkspace();
 
   return useMutation({
-    mutationFn: (workspaceId?: string) => githubApi.disconnect(workspaceId),
+    mutationFn: (workspaceId?: string) =>
+      githubApi.disconnect(workspaceId ?? activeWorkspaceId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["github-status"] });
       toast.success("GitHub disconnected");

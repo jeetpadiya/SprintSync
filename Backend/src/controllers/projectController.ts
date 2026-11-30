@@ -13,6 +13,10 @@ import {
   resolveWorkspaceAccess,
   uuidSchema,
 } from "../utils/rbac.js";
+import {
+  deleteWorkspaceEmbedding,
+  indexProjectById,
+} from "../services/ragService.js";
 
 interface ProgressSummary {
   totalIssues: number;
@@ -370,6 +374,12 @@ export const createProject = async (
       })
       .returning();
 
+    if (created?.id) {
+      void indexProjectById(created.id).catch((err) => {
+        console.error("Background project indexing error (create):", err);
+      });
+    }
+
     return res.status(201).json({
       success: true,
       project: {
@@ -472,6 +482,10 @@ export const updateProject = async (
       });
     }
 
+    void indexProjectById(updated.id).catch((err) => {
+      console.error("Background project indexing error (update):", err);
+    });
+
     return res.status(200).json({
       success: true,
       project: updated,
@@ -527,6 +541,14 @@ export const deleteProject = async (
     if (!role) return;
 
     await db.delete(projects).where(eq(projects.id, id));
+
+    void deleteWorkspaceEmbedding(
+      existing.workspaceId,
+      "PROJECT",
+      existing.id
+    ).catch((err) => {
+      console.error("Background project embedding delete error:", err);
+    });
 
     return res.status(200).json({
       success: true,

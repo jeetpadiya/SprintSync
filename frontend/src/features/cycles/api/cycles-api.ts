@@ -8,11 +8,14 @@ import {
 
 export const cyclesApi = {
   getCycles: (
-    teamId?: string
+    teamId?: string,
+    workspaceId?: string
   ): Promise<{ success: boolean; cycles: Cycle[] }> => {
-    const url = teamId
-      ? `${ENDPOINTS.CYCLES}?teamId=${teamId}`
-      : ENDPOINTS.CYCLES;
+    const params = new URLSearchParams();
+    if (teamId) params.set("teamId", teamId);
+    if (workspaceId) params.set("workspaceId", workspaceId);
+    const qs = params.toString();
+    const url = qs ? `${ENDPOINTS.CYCLES}?${qs}` : ENDPOINTS.CYCLES;
     return apiClient<{ success: boolean; cycles: Cycle[] }>(url, {
       method: "GET",
     });

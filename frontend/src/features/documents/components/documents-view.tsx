@@ -32,6 +32,13 @@ export function DocumentsView() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
+
+  useEffect(() => {
+    const docParam = new URLSearchParams(window.location.search).get("doc");
+    if (docParam) {
+      setSelectedDocId(docParam);
+    }
+  }, []);
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved">(
     "idle"
   );

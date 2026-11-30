@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Command } from "cmdk";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -15,7 +15,7 @@ import {
 } from "@/features/issues/hooks/use-issues";
 import { useProjects } from "@/features/projects/hooks/use-projects";
 import { useDocuments } from "@/features/documents/hooks/use-documents";
-import { useAuthStore } from "@/store/useAuthStore";
+import { useActiveWorkspace, useAuthStore } from "@/store/useAuthStore";
 import { useModalStore } from "@/store/useModalStore";
 import { useUIStore } from "@/store/useUIStore";
 import { IssuePriority, IssueStatus } from "@/types/issue.types";
@@ -29,6 +29,8 @@ import {
 } from "@/components/ui/issue-priority-icon";
 import {
   ArrowLeft,
+  Building2,
+  Check,
   CircleDot,
   Columns3,
   FileText,
@@ -67,8 +69,11 @@ const PRIORITY_OPTIONS: IssuePriority[] = [
 
 export function CommandMenu() {
   const router = useRouter();
+  const pathname = usePathname();
   const queryClient = useQueryClient();
   const { clearAuth, isAuthenticated } = useAuthStore();
+  const { workspaces, activeWorkspace, setActiveWorkspaceId } =
+    useActiveWorkspace();
   const {
     isCommandMenuOpen,
     commandMenuPage,
@@ -147,7 +152,9 @@ export function CommandMenu() {
         ? `Set priority for ${activeIssue?.identifier ?? "issue"}...`
         : commandMenuPage === "assignee"
           ? `Assign ${activeIssue?.identifier ?? "issue"} to...`
-          : "Type a command or search issues, projects, docs...";
+          : commandMenuPage === "workspace"
+            ? "Switch workspace..."
+            : "Type a command or search issues, projects, docs...";
 
   return (
     <div
@@ -180,27 +187,36 @@ export function CommandMenu() {
           }}
         >
           {/* Context Badge on Sub-pages */}
-          {commandMenuPage !== "root" && activeIssue && (
-            <div className="flex items-center gap-2 border-b border-[var(--border)] px-3.5 py-2 text-[11px] text-[var(--text-3)]">
-              <button
-                type="button"
-                onClick={() => {
-                  setCommandMenuPage("root");
-                  setSearch("");
-                }}
-                className="flex items-center gap-1 rounded bg-[var(--bg-elev)] border border-[var(--border)] px-1.5 py-0.5 hover:text-[var(--text)] cursor-pointer"
-              >
-                <ArrowLeft className="h-3 w-3" />
-                <span>Back</span>
-              </button>
-              <span className="font-medium text-[var(--text-2)]">
-                {activeIssue.identifier}
-              </span>
-              <span className="truncate text-[var(--text-4)]">
-                {activeIssue.title}
-              </span>
-            </div>
-          )}
+          {commandMenuPage !== "root" &&
+            (commandMenuPage === "workspace" || activeIssue) && (
+              <div className="flex items-center gap-2 border-b border-[var(--border)] px-3.5 py-2 text-[11px] text-[var(--text-3)]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCommandMenuPage("root");
+                    setSearch("");
+                  }}
+                  className="flex items-center gap-1 rounded bg-[var(--bg-elev)] border border-[var(--border)] px-1.5 py-0.5 hover:text-[var(--text)] cursor-pointer"
+                >
+                  <ArrowLeft className="h-3 w-3" />
+                  <span>Back</span>
+                </button>
+                {commandMenuPage === "workspace" ? (
+                  <span className="font-medium text-[var(--text-2)]">
+                    Workspaces
+                  </span>
+                ) : (
+                  <>
+                    <span className="font-medium text-[var(--text-2)]">
+                      {activeIssue!.identifier}
+                    </span>
+                    <span className="truncate text-[var(--text-4)]">
+                      {activeIssue!.title}
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
 
           {/* Input */}
           <div className="flex items-center gap-2.5 border-b border-[var(--border)] px-3.5">
@@ -325,6 +341,51 @@ export function CommandMenu() {
               </Command.Group>
             )}
 
+            {/* WORKSPACE SWITCHER SUB-PAGE */}
+            {commandMenuPage === "workspace" && (
+              <Command.Group
+                heading="Switch workspace"
+                className="px-1.5 py-1 text-[11px] font-medium text-[var(--text-4)]"
+              >
+                {workspaces.map((ws) => {
+                  const isCurrent = ws.id === activeWorkspace?.id;
+                  return (
+                    <CommandItem
+                      key={ws.id}
+                      value={`${ws.name} ${ws.slug}`}
+                      onSelect={() => {
+                        setActiveWorkspaceId(ws.id);
+                        closeCommandMenu();
+                        if (
+                          pathname.startsWith("/team/") ||
+                          pathname.startsWith("/projects/")
+                        ) {
+                          router.push("/");
+                        }
+                        toast.success(`Switched to ${ws.name}`);
+                      }}
+                    >
+                      <Building2 className="h-3.5 w-3.5 shrink-0 text-[var(--text-3)]" />
+                      <span className="flex-1 truncate">{ws.name}</span>
+                      <span className="text-[10px] text-[var(--text-4)]">
+                        {ws.role}
+                      </span>
+                      {isCurrent && (
+                        <Check className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                      )}
+                    </CommandItem>
+                  );
+                })}
+                <CommandItem
+                  value="Create new workspace"
+                  onSelect={() => navigate("/create-workspace")}
+                >
+                  <Plus className="h-3.5 w-3.5 shrink-0 text-[var(--text-3)]" />
+                  <span className="flex-1">Create workspace</span>
+                </CommandItem>
+              </Command.Group>
+            )}
+
             {/* ROOT PAGE */}
             {commandMenuPage === "root" && (
               <>
@@ -401,6 +462,17 @@ export function CommandMenu() {
                   >
                     <Plus className="h-3.5 w-3.5 shrink-0 text-[var(--text-3)]" />
                     <span className="flex-1">Create new issue</span>
+                  </CommandItem>
+                  <CommandItem
+                    value="Switch workspace"
+                    shortcut="O then W"
+                    onSelect={() => {
+                      setCommandMenuPage("workspace");
+                      setSearch("");
+                    }}
+                  >
+                    <Building2 className="h-3.5 w-3.5 shrink-0 text-[var(--text-3)]" />
+                    <span className="flex-1">Switch workspace...</span>
                   </CommandItem>
                   <CommandItem
                     value="Switch to Board view"

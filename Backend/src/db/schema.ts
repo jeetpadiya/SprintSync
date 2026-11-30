@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, timestamp, boolean, integer, doublePrecision, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, uuid, varchar, text, timestamp, boolean, integer, doublePrecision, jsonb, uniqueIndex, vector } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
 // 1. Users Table
@@ -6,7 +6,9 @@ export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: varchar("name", { length: 255 }).notNull(),
   email: varchar("email", { length: 255 }).notNull().unique(),
-  passwordHash: text("password_hash").notNull(),
+  passwordHash: text("password_hash"),
+  googleId: varchar("google_id", { length: 255 }).unique(),
+  authProvider: varchar("auth_provider", { length: 30 }).default("EMAIL").notNull(), // EMAIL | GOOGLE
   role: varchar("role", { length: 50 }).default("MEMBER").notNull(), // ADMIN, MEMBER, GUEST
   title: varchar("title", { length: 100 }), // Job title, e.g. "Software Engineer"
   avatarUrl: text("avatar_url"),
@@ -318,6 +320,121 @@ export const issuePullRequests = pgTable(
   ]
 );
 
+// 17. Notifications Table (Inbox activity & mention feed per user)
+export const notifications = pgTable("notifications", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id")
+    .references(() => workspaces.id, { onDelete: "cascade" })
+    .notNull(),
+  recipientId: uuid("recipient_id")
+    .references(() => users.id, { onDelete: "cascade" })
+    .notNull(),
+  actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
+  issueId: uuid("issue_id").references(() => issues.id, { onDelete: "cascade" }),
+  type: varchar("type", { length: 50 }).notNull(),
+  title: varchar("title", { length: 255 }).notNull(),
+  body: text("body"),
+  metadata: jsonb("metadata"),
+  isRead: boolean("is_read").default(false).notNull(),
+  isArchived: boolean("is_archived").default(false).notNull(),
+  readAt: timestamp("read_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+// 18. Workspace RAG Vector Embeddings (pgvector 768-dim via gemini-embedding-001)
+export const workspaceEmbeddings = pgTable(
+  "workspace_embeddings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .references(() => workspaces.id, { onDelete: "cascade" })
+      .notNull(),
+    sourceType: varchar("source_type", { length: 30 }).notNull(), // ISSUE, DOCUMENT, PROJECT, COMMENT
+    sourceId: uuid("source_id").notNull(),
+    title: varchar("title", { length: 255 }).notNull(),
+    contentText: text("content_text").notNull(),
+    metadata: jsonb("metadata"),
+    embedding: vector("embedding", { dimensions: 768 }).notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("workspace_embeddings_source_idx").on(
+      table.workspaceId,
+      table.sourceType,
+      table.sourceId
+    ),
+  ]
+);
+
+// 19. Agent Chat Threads
+export const agentChats = pgTable("agent_chats", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id")
+    .references(() => workspaces.id, { onDelete: "cascade" })
+    .notNull(),
+  userId: uuid("user_id")
+    .references(() => users.id, { onDelete: "cascade" })
+    .notNull(),
+  title: varchar("title", { length: 255 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+// 20. Agent Chat Messages
+export const agentMessages = pgTable("agent_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  chatId: uuid("chat_id")
+    .references(() => agentChats.id, { onDelete: "cascade" })
+    .notNull(),
+  role: varchar("role", { length: 20 }).notNull(), // user, assistant
+  content: text("content").notNull(),
+  citations: jsonb("citations"),
+  actions: jsonb("actions"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+// 21. Persistent Saved Views
+export interface SavedViewFilterConfig {
+  statuses?: string[];
+  priorities?: string[];
+  teamIds?: string[];
+  assigneeIds?: string[];
+  labelIds?: string[];
+  projectIds?: string[];
+  unassignedOnly?: boolean;
+  searchQuery?: string;
+  sortBy?: "updatedAt" | "createdAt" | "priority" | "status";
+  sortOrder?: "asc" | "desc";
+}
+
+export const savedViews = pgTable("saved_views", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id")
+    .references(() => workspaces.id, { onDelete: "cascade" })
+    .notNull(),
+  creatorId: uuid("creator_id").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  name: varchar("name", { length: 120 }).notNull(),
+  description: text("description"),
+  visibility: varchar("visibility", { length: 20 }).default("WORKSPACE").notNull(), // WORKSPACE | PERSONAL
+  filters: jsonb("filters").$type<SavedViewFilterConfig>().default({}).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+// 22. Email Login & Password Reset OTPs (Hashed 6-digit codes with cooldown & attempt tracking)
+export const emailOtps = pgTable("email_otps", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: varchar("email", { length: 255 }).notNull(),
+  purpose: varchar("purpose", { length: 30 }).default("LOGIN_OTP").notNull(), // LOGIN_OTP | PASSWORD_RESET
+  codeHash: varchar("code_hash", { length: 64 }).notNull(),
+  attempts: integer("attempts").default(0).notNull(),
+  consumed: boolean("consumed").default(false).notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 // Relations
 export const usersRelations = relations(users, ({ many }) => ({
   refreshTokens: many(refreshTokens),
@@ -400,7 +517,19 @@ export type GithubRepository = typeof githubRepositories.$inferSelect;
 export type NewGithubRepository = typeof githubRepositories.$inferInsert;
 export type IssuePullRequest = typeof issuePullRequests.$inferSelect;
 export type NewIssuePullRequest = typeof issuePullRequests.$inferInsert;
+export type Notification = typeof notifications.$inferSelect;
+export type NewNotification = typeof notifications.$inferInsert;
+export type WorkspaceEmbedding = typeof workspaceEmbeddings.$inferSelect;
+export type NewWorkspaceEmbedding = typeof workspaceEmbeddings.$inferInsert;
+export type AgentChat = typeof agentChats.$inferSelect;
+export type NewAgentChat = typeof agentChats.$inferInsert;
+export type AgentMessage = typeof agentMessages.$inferSelect;
+export type NewAgentMessage = typeof agentMessages.$inferInsert;
 export type Project = typeof projects.$inferSelect;
 export type NewProject = typeof projects.$inferInsert;
 export type Cycle = typeof cycles.$inferSelect;
 export type NewCycle = typeof cycles.$inferInsert;
+export type SavedView = typeof savedViews.$inferSelect;
+export type NewSavedView = typeof savedViews.$inferInsert;
+export type EmailOtp = typeof emailOtps.$inferSelect;
+export type NewEmailOtp = typeof emailOtps.$inferInsert;

@@ -12,13 +12,21 @@ export class ApiError extends Error {
   code?: string;
   status: number;
   details?: Record<string, string[]>;
+  retryAfterSeconds?: number;
 
-  constructor(status: number, message: string, code?: string, details?: Record<string, string[]>) {
+  constructor(
+    status: number,
+    message: string,
+    code?: string,
+    details?: Record<string, string[]>,
+    retryAfterSeconds?: number
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.details = details;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -94,10 +102,19 @@ export async function apiClient<T>(url: string, options: RequestOptions = {}): P
   }
 
   if (!response.ok) {
-    const errorBody: ApiErrorResponse = responseData || {};
+    const errorBody: ApiErrorResponse & { retryAfterSeconds?: number } =
+      responseData || {};
     const errorMessage =
       errorBody.error || errorBody.message || `Request failed with status ${response.status}`;
-    throw new ApiError(response.status, errorMessage, errorBody.code, errorBody.details);
+    throw new ApiError(
+      response.status,
+      errorMessage,
+      errorBody.code,
+      errorBody.details,
+      typeof errorBody.retryAfterSeconds === "number"
+        ? errorBody.retryAfterSeconds
+        : undefined
+    );
   }
 
   return responseData as T;

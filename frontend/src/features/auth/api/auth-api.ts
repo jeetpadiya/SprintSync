@@ -25,6 +25,55 @@ export const authApi = {
     });
   },
 
+  requestOtp: (
+    email: string
+  ): Promise<{
+    success: boolean;
+    message: string;
+    cooldownSeconds: number;
+    expiresInMinutes: number;
+  }> => {
+    return apiClient(ENDPOINTS.AUTH.OTP_REQUEST, {
+      method: "POST",
+      data: { email },
+    });
+  },
+
+  verifyOtp: (input: { email: string; code: string }): Promise<AuthResponse> => {
+    return apiClient<AuthResponse>(ENDPOINTS.AUTH.OTP_VERIFY, {
+      method: "POST",
+      data: input,
+    });
+  },
+
+  forgotPassword: (
+    email: string
+  ): Promise<{
+    success: boolean;
+    message: string;
+    cooldownSeconds: number;
+    expiresInMinutes: number;
+  }> => {
+    return apiClient(ENDPOINTS.AUTH.FORGOT_PASSWORD, {
+      method: "POST",
+      data: { email },
+    });
+  },
+
+  resetPassword: (input: {
+    email: string;
+    code: string;
+    newPassword: string;
+  }): Promise<{ success: boolean; message: string }> => {
+    return apiClient<{ success: boolean; message: string }>(
+      ENDPOINTS.AUTH.RESET_PASSWORD,
+      {
+        method: "POST",
+        data: input,
+      }
+    );
+  },
+
   logout: (): Promise<{ success: boolean; message: string }> => {
     return apiClient<{ success: boolean; message: string }>(ENDPOINTS.AUTH.LOGOUT, {
       method: "POST",

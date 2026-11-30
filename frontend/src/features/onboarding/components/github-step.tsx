@@ -6,7 +6,7 @@ import {
   useConnectGithub,
   useGithubStatus,
 } from "@/features/integrations/hooks/use-github";
-import { useAuthStore } from "@/store/useAuthStore";
+import { useActiveWorkspace, useAuthStore } from "@/store/useAuthStore";
 import { CheckCircle2, Loader2 } from "lucide-react";
 
 interface GithubStepProps {
@@ -15,8 +15,8 @@ interface GithubStepProps {
 }
 
 export function GithubStep({ onNext, onSkip }: GithubStepProps) {
-  const { user, isAuthenticated } = useAuthStore();
-  const activeWorkspaceId = user?.workspaces?.[0]?.id;
+  const { isAuthenticated } = useAuthStore();
+  const { activeWorkspaceId } = useActiveWorkspace();
   const { data: status } = useGithubStatus(activeWorkspaceId, isAuthenticated);
   const connectGithub = useConnectGithub();
 

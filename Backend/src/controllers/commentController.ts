@@ -12,21 +12,45 @@ import {
 import { AuthRequest } from "../middleware/authMiddleware.js";
 import { createCommentSchema, updateCommentSchema } from "../utils/issueSchemas.js";
 import { emitWorkspaceEvent, getSourceSocketId } from "../socket.js";
+import {
+  CreateNotificationInput,
+  createNotifications,
+} from "../services/notificationService.js";
+import {
+  deleteWorkspaceEmbedding,
+  upsertWorkspaceEmbedding,
+} from "../services/ragService.js";
 
 const uuidParamSchema = z.string().uuid();
+
+interface AuthorizedIssueRow {
+  id: string;
+  workspaceId: string;
+  identifier: string;
+  title: string;
+  assigneeId: string | null;
+  creatorId: string | null;
+}
 
 async function resolveAuthorizedIssue(
   issueId: string,
   userId: string,
   res: Response
-): Promise<{ id: string; workspaceId: string } | null> {
+): Promise<AuthorizedIssueRow | null> {
   if (!uuidParamSchema.safeParse(issueId).success) {
     res.status(400).json({ error: "Invalid issue ID", code: "INVALID_ID" });
     return null;
   }
 
   const [issueRow] = await db
-    .select({ id: issues.id, workspaceId: issues.workspaceId })
+    .select({
+      id: issues.id,
+      workspaceId: issues.workspaceId,
+      identifier: issues.identifier,
+      title: issues.title,
+      assigneeId: issues.assigneeId,
+      creatorId: issues.creatorId,
+    })
     .from(issues)
     .where(eq(issues.id, issueId))
     .limit(1);
@@ -267,6 +291,85 @@ export const createIssueComment = async (
       sourceSocketId: getSourceSocketId(req),
     });
 
+    // Notify @mentioned workspace members + issue assignee/creator
+    const notifEntries: CreateNotificationInput[] = [];
+    const snippet =
+      created.body.length > 140
+        ? `${created.body.slice(0, 137)}...`
+        : created.body;
+
+    const lowerBody = created.body.toLowerCase();
+    const mentionedIds = new Set<string>();
+
+    if (lowerBody.includes("@")) {
+      const wsUsers = await db
+        .select({ id: users.id, name: users.name, email: users.email })
+        .from(workspaceMembers)
+        .innerJoin(users, eq(users.id, workspaceMembers.userId))
+        .where(eq(workspaceMembers.workspaceId, issue.workspaceId));
+
+      for (const m of wsUsers) {
+        if (m.id === req.user.id) continue;
+        const firstName = m.name.split(/\s+/)[0]?.toLowerCase();
+        const fullName = m.name.toLowerCase();
+        const emailHandle = m.email.split("@")[0]?.toLowerCase();
+        if (
+          (firstName && lowerBody.includes(`@${firstName}`)) ||
+          lowerBody.includes(`@${fullName}`) ||
+          (emailHandle && lowerBody.includes(`@${emailHandle}`))
+        ) {
+          mentionedIds.add(m.id);
+          notifEntries.push({
+            workspaceId: issue.workspaceId,
+            recipientId: m.id,
+            actorId: req.user.id,
+            issueId: issue.id,
+            type: "ISSUE_MENTIONED",
+            title: `${issue.identifier} · ${issue.title}`,
+            body: `Mentioned you: "${snippet}"`,
+            metadata: { issueIdentifier: issue.identifier, commentId: created.id },
+          });
+        }
+      }
+    }
+
+    const participants = [issue.assigneeId, issue.creatorId];
+    for (const participantId of participants) {
+      if (
+        !participantId ||
+        participantId === req.user.id ||
+        mentionedIds.has(participantId)
+      ) {
+        continue;
+      }
+      notifEntries.push({
+        workspaceId: issue.workspaceId,
+        recipientId: participantId,
+        actorId: req.user.id,
+        issueId: issue.id,
+        type: "ISSUE_COMMENT",
+        title: `${issue.identifier} · ${issue.title}`,
+        body: `Commented: "${snippet}"`,
+        metadata: { issueIdentifier: issue.identifier, commentId: created.id },
+      });
+    }
+
+    await createNotifications(notifEntries);
+
+    void upsertWorkspaceEmbedding({
+      workspaceId: issue.workspaceId,
+      sourceType: "COMMENT",
+      sourceId: created.id,
+      title: `Comment on ${issue.identifier}`,
+      contentText: created.body,
+      metadata: {
+        issueId: issue.id,
+        identifier: issue.identifier,
+      },
+    }).catch((err) => {
+      console.error("Background comment indexing error (create):", err);
+    });
+
     return res.status(201).json({
       success: true,
       comment: populated,
@@ -355,6 +458,22 @@ export const updateIssueComment = async (
       sourceSocketId: getSourceSocketId(req),
     });
 
+    if (updated) {
+      void upsertWorkspaceEmbedding({
+        workspaceId: issue.workspaceId,
+        sourceType: "COMMENT",
+        sourceId: updated.id,
+        title: `Comment on ${issue.identifier}`,
+        contentText: updated.body,
+        metadata: {
+          issueId: issue.id,
+          identifier: issue.identifier,
+        },
+      }).catch((err) => {
+        console.error("Background comment indexing error (update):", err);
+      });
+    }
+
     return res.status(200).json({
       success: true,
       comment: updated,
@@ -417,6 +536,14 @@ export const deleteIssueComment = async (
     }
 
     await db.delete(issueComments).where(eq(issueComments.id, commentId));
+
+    void deleteWorkspaceEmbedding(
+      issue.workspaceId,
+      "COMMENT",
+      commentId
+    ).catch((err) => {
+      console.error("Background comment embedding delete error:", err);
+    });
 
     emitWorkspaceEvent(issue.workspaceId, "issue:comment_changed", {
       workspaceId: issue.workspaceId,

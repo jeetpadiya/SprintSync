@@ -10,6 +10,7 @@ import {
 } from "../db/schema.js";
 import { recordIssueActivities } from "../controllers/commentController.js";
 import { emitWorkspaceEvent } from "../socket.js";
+import { createNotifications } from "./notificationService.js";
 
 export interface GithubAppConfig {
   configured: boolean;
@@ -323,8 +324,11 @@ export async function processPullRequestForWorkspace(
     .select({
       id: issues.id,
       identifier: issues.identifier,
+      title: issues.title,
       status: issues.status,
       teamId: issues.teamId,
+      assigneeId: issues.assigneeId,
+      creatorId: issues.creatorId,
     })
     .from(issues)
     .where(
@@ -440,6 +444,33 @@ export async function processPullRequestForWorkspace(
           },
         },
       ]);
+    }
+
+    if (!existingLink || existingLink.state !== normalizedState) {
+      const recipients = Array.from(
+        new Set([issueRow.assigneeId, issueRow.creatorId].filter(Boolean))
+      ) as string[];
+      if (recipients.length > 0) {
+        await createNotifications(
+          recipients.map((recipientId) => ({
+            workspaceId,
+            recipientId,
+            actorId: options.actorId ?? null,
+            issueId: issueRow.id,
+            type: normalizedState === "MERGED" ? "PR_MERGED" : "PR_LINKED",
+            title: `${issueRow.identifier} · ${issueRow.title}`,
+            body:
+              normalizedState === "MERGED"
+                ? `Pull request #${pr.number} was merged in ${repoFullName}`
+                : `Pull request #${pr.number} (${normalizedState}) linked from ${repoFullName}`,
+            metadata: {
+              issueIdentifier: issueRow.identifier,
+              prNumber: pr.number,
+              repoFullName,
+            },
+          }))
+        );
+      }
     }
 
     emitWorkspaceEvent(workspaceId, "issue:updated", {

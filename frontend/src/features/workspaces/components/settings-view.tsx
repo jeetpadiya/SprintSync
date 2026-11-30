@@ -13,7 +13,7 @@ import {
   useUpdateWorkspaceMemberRole,
   useWorkspaceMembers,
 } from "@/features/issues/hooks/use-issues";
-import { useAuthStore } from "@/store/useAuthStore";
+import { useActiveWorkspace, useAuthStore } from "@/store/useAuthStore";
 import { useUIStore } from "@/store/useUIStore";
 import {
   IssueStatusIcon,
@@ -172,7 +172,7 @@ export function SettingsView() {
     }
   }, [user]);
 
-  const activeWorkspace = user?.workspaces?.[0];
+  const { activeWorkspace } = useActiveWorkspace();
   const isWorkspaceAdmin = activeWorkspace?.role === "ADMIN";
 
   const handleSaveProfile = async (e: React.FormEvent) => {

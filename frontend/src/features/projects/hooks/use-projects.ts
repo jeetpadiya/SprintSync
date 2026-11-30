@@ -5,18 +5,23 @@ import { toast } from "sonner";
 import { projectsApi } from "../api/projects-api";
 import { CreateProjectInput, UpdateProjectInput } from "@/types/project.types";
 import { issueKeys } from "@/features/issues/hooks/use-issues";
+import { useActiveWorkspace } from "@/store/useAuthStore";
 
 export const projectKeys = {
   all: ["projects"] as const,
-  lists: () => [...projectKeys.all, "list"] as const,
+  lists: (workspaceId?: string) =>
+    [...projectKeys.all, "list", workspaceId ?? "default"] as const,
   detail: (id: string) => [...projectKeys.all, "detail", id] as const,
 };
 
 export function useProjects(workspaceId?: string, enabled = true) {
+  const { activeWorkspaceId } = useActiveWorkspace();
+  const resolvedWorkspaceId = workspaceId ?? activeWorkspaceId;
+
   return useQuery({
-    queryKey: projectKeys.lists(),
+    queryKey: projectKeys.lists(resolvedWorkspaceId),
     queryFn: async () => {
-      const res = await projectsApi.getProjects(workspaceId);
+      const res = await projectsApi.getProjects(resolvedWorkspaceId);
       return res.projects ?? [];
     },
     enabled,
@@ -36,9 +41,14 @@ export function useProject(id: string | null, enabled = true) {
 
 export function useCreateProject() {
   const queryClient = useQueryClient();
+  const { activeWorkspaceId } = useActiveWorkspace();
 
   return useMutation({
-    mutationFn: (input: CreateProjectInput) => projectsApi.createProject(input),
+    mutationFn: (input: CreateProjectInput) =>
+      projectsApi.createProject({
+        ...input,
+        workspaceId: input.workspaceId ?? activeWorkspaceId,
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: projectKeys.all });
       toast.success("Project created");
@@ -75,7 +85,7 @@ export function useDeleteProject() {
     mutationFn: (id: string) => projectsApi.deleteProject(id),
     onSuccess: (_res, id) => {
       queryClient.removeQueries({ queryKey: projectKeys.detail(id) });
-      queryClient.invalidateQueries({ queryKey: projectKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: projectKeys.all });
       queryClient.invalidateQueries({ queryKey: issueKeys.all });
       toast.success("Project deleted");
     },

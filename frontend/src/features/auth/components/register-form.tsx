@@ -11,6 +11,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { ApiError } from "@/lib/api-client";
 import { registerSchema, RegisterFormData } from "@/lib/schemas/auth.schema";
 import { getPostAuthPath } from "@/lib/auth-routing";
+import { GoogleAuthButton } from "@/features/auth/components/google-auth-button";
 import { Layers, Loader2 } from "lucide-react";
 
 export function RegisterForm() {
@@ -84,6 +85,9 @@ export function RegisterForm() {
           Issue tracking with keyboard-first speed
         </p>
       </div>
+
+      {/* Google OAuth */}
+      <GoogleAuthButton returnTo="/register" disabled={isSubmitting} />
 
       {/* Form */}
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-3.5">
