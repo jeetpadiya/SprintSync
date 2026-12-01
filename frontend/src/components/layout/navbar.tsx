@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useAuthStore } from "@/store/useAuthStore";
-import { Layers } from "lucide-react";
+import { SprintSyncLogo } from "@/components/ui/sprintsync-logo";
 
 export function Navbar() {
   const { user, isAuthenticated } = useAuthStore();
@@ -12,7 +12,7 @@ export function Navbar() {
       <div className="mx-auto flex h-11 max-w-6xl items-center justify-between px-4">
         {/* Brand */}
         <Link href="/" className="flex items-center gap-2 text-[var(--text)] transition-colors duration-100 ease-out hover:text-white">
-          <Layers className="h-4 w-4 text-[var(--text-3)]" strokeWidth={1.5} />
+          <SprintSyncLogo className="h-5 w-5" />
           <span className="text-[13px] font-medium tracking-tight">
             SprintSync
           </span>

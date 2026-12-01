@@ -16,7 +16,8 @@ import {
   isTurnstileEnabled,
   TurnstileWidget,
 } from "@/features/auth/components/turnstile-widget";
-import { Layers, Loader2 } from "lucide-react";
+import { SprintSyncLogo } from "@/components/ui/sprintsync-logo";
+import { Loader2 } from "lucide-react";
 
 export function RegisterForm() {
   const router = useRouter();
@@ -90,9 +91,7 @@ export function RegisterForm() {
     <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-panel)] p-6">
       {/* Header */}
       <div className="mb-5 flex flex-col items-center text-center">
-        <div className="mb-2 flex h-8 w-8 items-center justify-center rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-elev)]">
-          <Layers className="h-4 w-4 text-[var(--text-3)]" strokeWidth={1.5} />
-        </div>
+        <SprintSyncLogo className="mb-2.5 h-9 w-9 rounded-[8px]" />
         <h1 className="text-[14px] font-medium text-[var(--text)]">
           Create an account
         </h1>
