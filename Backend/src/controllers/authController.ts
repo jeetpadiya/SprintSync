@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { and, desc, eq, gt, ilike, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, ilike, ne, or, sql } from "drizzle-orm";
 import { db } from "../db/db.js";
 import {
   users,
@@ -26,26 +26,56 @@ import {
   otpVerifySchema,
   forgotPasswordSchema,
   resetPasswordSchema,
+  updatePreferencesSchema,
 } from "../utils/authSchemas.js";
 import { AuthRequest } from "../middleware/authMiddleware.js";
 import {
   sendLoginOtpEmail,
   sendPasswordResetEmail,
 } from "../services/emailService.js";
+import { hasEnv, requireEnv } from "../utils/env.js";
+import { normalizeUserPreferences } from "../utils/settingsDefaults.js";
+import { UserPreferencesConfig } from "../db/schema.js";
 
 /**
- * Helper to get the JWT secrets (with fallback to JWT_SECRET)
+ * Helper to resolve JWT signing secret strictly without fallback.
  */
 const getSecrets = () => {
-  const accessSecret = process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET;
-  const refreshSecret = process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET;
-
-  if (!accessSecret || !refreshSecret) {
-    throw new Error("FATAL: JWT secrets are not configured in environment variables.");
-  }
-
-  return { accessSecret, refreshSecret };
+  const jwtSecret = requireEnv("JWT_SECRET");
+  return { accessSecret: jwtSecret, refreshSecret: jwtSecret };
 };
+
+function sanitizeUserPayload(
+  userRow: {
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    title: string | null;
+    avatarUrl: string | null;
+    passwordHash?: string | null;
+    googleId?: string | null;
+    authProvider?: string;
+    preferences?: UserPreferencesConfig | null;
+    createdAt?: Date;
+  },
+  userWorkspaces: { id: string; name: string; slug: string; role: string }[]
+) {
+  return {
+    id: userRow.id,
+    name: userRow.name,
+    email: userRow.email,
+    role: userRow.role,
+    title: userRow.title,
+    avatarUrl: userRow.avatarUrl,
+    ...(userRow.createdAt ? { createdAt: userRow.createdAt } : {}),
+    hasPassword: Boolean(userRow.passwordHash),
+    googleConnected: Boolean(userRow.googleId),
+    authProvider: userRow.authProvider ?? "EMAIL",
+    preferences: normalizeUserPreferences(userRow.preferences),
+    workspaces: userWorkspaces,
+  };
+}
 
 interface IssueTokensParams {
   res: Response;
@@ -235,6 +265,10 @@ export const register = async (req: Request, res: Response): Promise<void | Resp
         email: newUser.email,
         role: newUser.role,
         title: null,
+        hasPassword: true,
+        googleConnected: false,
+        authProvider: "EMAIL",
+        preferences: normalizeUserPreferences(null),
         workspaces: userWorkspaces,
       },
     });
@@ -327,15 +361,7 @@ export const login = async (req: Request, res: Response): Promise<void | Respons
     return res.status(200).json({
       success: true,
       message: "Logged in successfully",
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        title: user.title,
-        avatarUrl: user.avatarUrl,
-        workspaces: userWorkspaces,
-      },
+      user: sanitizeUserPayload(user, userWorkspaces),
     });
   } catch (error) {
     console.error("Login error:", error);
@@ -550,10 +576,6 @@ export const logoutAll = async (req: AuthRequest, res: Response): Promise<void |
   }
 };
 
-/**
- * GET /api/auth/me
- * Protected endpoint to return the current authenticated user profile
- */
 export const getMe = async (req: AuthRequest, res: Response): Promise<void | Response> => {
   try {
     if (!req.user?.id) {
@@ -571,6 +593,10 @@ export const getMe = async (req: AuthRequest, res: Response): Promise<void | Res
         role: users.role,
         title: users.title,
         avatarUrl: users.avatarUrl,
+        authProvider: users.authProvider,
+        passwordHash: users.passwordHash,
+        googleId: users.googleId,
+        preferences: users.preferences,
         createdAt: users.createdAt,
       })
       .from(users)
@@ -597,10 +623,7 @@ export const getMe = async (req: AuthRequest, res: Response): Promise<void | Res
 
     return res.status(200).json({
       success: true,
-      user: {
-        ...user,
-        workspaces: userWorkspaces,
-      },
+      user: sanitizeUserPayload(user, userWorkspaces),
     });
   } catch (error) {
     console.error("Get me error:", error);
@@ -611,10 +634,6 @@ export const getMe = async (req: AuthRequest, res: Response): Promise<void | Res
   }
 };
 
-/**
- * PATCH /api/auth/profile
- * Updates user display name and title
- */
 export const updateProfile = async (req: AuthRequest, res: Response): Promise<void | Response> => {
   try {
     if (!req.user?.id) {
@@ -650,6 +669,10 @@ export const updateProfile = async (req: AuthRequest, res: Response): Promise<vo
         role: users.role,
         title: users.title,
         avatarUrl: users.avatarUrl,
+        authProvider: users.authProvider,
+        passwordHash: users.passwordHash,
+        googleId: users.googleId,
+        preferences: users.preferences,
       });
 
     const userWorkspaces = await db
@@ -666,10 +689,7 @@ export const updateProfile = async (req: AuthRequest, res: Response): Promise<vo
     return res.status(200).json({
       success: true,
       message: "Profile updated successfully",
-      user: {
-        ...updatedUser,
-        workspaces: userWorkspaces,
-      },
+      user: sanitizeUserPayload(updatedUser!, userWorkspaces),
     });
   } catch (error) {
     console.error("Update profile error:", error);
@@ -681,29 +701,46 @@ export const updateProfile = async (req: AuthRequest, res: Response): Promise<vo
 };
 
 function getGoogleOAuthConfig() {
-  const clientId = (process.env.GOOGLE_CLIENT_ID || "").trim();
-  const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || "").trim();
-  const redirectUri = (
-    process.env.GOOGLE_REDIRECT_URI ||
-    "http://localhost:3000/api/auth/google/callback"
-  ).trim();
-
-  if (!clientId || !clientSecret) return null;
-
-  let frontendOrigin = (process.env.FRONTEND_URL || "").trim();
-  if (!frontendOrigin) {
-    try {
-      frontendOrigin = new URL(redirectUri).origin;
-    } catch {
-      frontendOrigin = "http://localhost:3000";
-    }
+  if (
+    !hasEnv("GOOGLE_CLIENT_ID") ||
+    !hasEnv("GOOGLE_CLIENT_SECRET") ||
+    !hasEnv("GOOGLE_REDIRECT_URI") ||
+    !hasEnv("APP_URL")
+  ) {
+    return null;
   }
 
-  return { clientId, clientSecret, redirectUri, frontendOrigin };
+  return {
+    clientId: requireEnv("GOOGLE_CLIENT_ID"),
+    clientSecret: requireEnv("GOOGLE_CLIENT_SECRET"),
+    redirectUri: requireEnv("GOOGLE_REDIRECT_URI"),
+    frontendOrigin: requireEnv("APP_URL").replace(/\/+$/, ""),
+  };
 }
 
-function getSafeAuthReturnPath(raw: unknown): "/login" | "/register" {
-  return raw === "/register" ? "/register" : "/login";
+type AllowedGoogleReturnPath =
+  | "/login"
+  | "/register"
+  | "/settings?tab=connected-accounts";
+
+function getSafeAuthReturnPath(raw: unknown): AllowedGoogleReturnPath {
+  if (raw === "/register") return "/register";
+  if (raw === "/settings?tab=connected-accounts") {
+    return "/settings?tab=connected-accounts";
+  }
+  return "/login";
+}
+
+function buildRedirectWithParams(
+  origin: string,
+  path: string,
+  extraParams: Record<string, string>
+): string {
+  const url = new URL(path, origin);
+  for (const [key, val] of Object.entries(extraParams)) {
+    url.searchParams.set(key, val);
+  }
+  return url.toString();
 }
 
 const GOOGLE_STATE_COOKIE_OPTIONS = {
@@ -716,7 +753,7 @@ const GOOGLE_STATE_COOKIE_OPTIONS = {
 
 /**
  * GET /api/auth/google
- * Starts Google OAuth 2.0 login/signup flow with signed CSRF state + HttpOnly nonce cookie.
+ * Starts Google OAuth 2.0 login/signup or account linking flow with signed CSRF state.
  */
 export const googleAuthStart = async (
   req: Request,
@@ -724,22 +761,42 @@ export const googleAuthStart = async (
 ): Promise<void | Response> => {
   const config = getGoogleOAuthConfig();
   const returnTo = getSafeAuthReturnPath(req.query.returnTo);
+  const mode = req.query.mode === "link" ? "link" : "login";
 
   if (!config) {
-    return res.redirect(
-      `http://localhost:3000${returnTo}?oauthError=${encodeURIComponent(
-        "Google OAuth is not configured on the server."
-      )}`
-    );
+    return res.status(503).json({
+      error: "Google OAuth environment variables are not configured.",
+      code: "GOOGLE_OAUTH_NOT_CONFIGURED",
+    });
   }
 
   try {
     const { accessSecret } = getSecrets();
+    let linkUserId: string | undefined;
+
+    if (mode === "link") {
+      const accessToken = req.cookies?.access_token as string | undefined;
+      if (!accessToken) {
+        return res.redirect(`${config.frontendOrigin}/login`);
+      }
+      const sessionPayload = jwt.verify(accessToken, accessSecret, {
+        algorithms: ["HS256"],
+      }) as jwt.JwtPayload;
+      linkUserId = typeof sessionPayload.sub === "string" ? sessionPayload.sub : undefined;
+      if (!linkUserId) {
+        return res.redirect(`${config.frontendOrigin}/login`);
+      }
+    }
+
     const nonce = crypto.randomUUID();
-    const state = jwt.sign({ nonce, returnTo }, accessSecret, {
-      algorithm: "HS256",
-      expiresIn: "10m",
-    });
+    const state = jwt.sign(
+      { nonce, returnTo, mode, ...(linkUserId ? { linkUserId } : {}) },
+      accessSecret,
+      {
+        algorithm: "HS256",
+        expiresIn: "10m",
+      }
+    );
 
     res.cookie("google_oauth_state", nonce, GOOGLE_STATE_COOKIE_OPTIONS);
 
@@ -758,9 +815,9 @@ export const googleAuthStart = async (
   } catch (error) {
     console.error("Google OAuth start error:", error);
     return res.redirect(
-      `${config.frontendOrigin}${returnTo}?oauthError=${encodeURIComponent(
-        "Failed to start Google sign-in."
-      )}`
+      buildRedirectWithParams(config.frontendOrigin, returnTo, {
+        oauthError: "Failed to start Google sign-in.",
+      })
     );
   }
 };
@@ -774,8 +831,15 @@ export const googleAuthCallback = async (
   res: Response
 ): Promise<void | Response> => {
   const config = getGoogleOAuthConfig();
-  const fallbackOrigin = config?.frontendOrigin || "http://localhost:3000";
-  let returnTo: "/login" | "/register" = "/login";
+  if (!config) {
+    return res.status(503).json({
+      error: "Google OAuth environment variables are not configured.",
+      code: "GOOGLE_OAUTH_NOT_CONFIGURED",
+    });
+  }
+
+  const fallbackOrigin = config.frontendOrigin;
+  let returnTo: AllowedGoogleReturnPath = "/login";
 
   const { maxAge: _m, ...clearStateOpts } = GOOGLE_STATE_COOKIE_OPTIONS;
   const cookieNonce = req.cookies?.google_oauth_state as string | undefined;
@@ -783,12 +847,8 @@ export const googleAuthCallback = async (
 
   const failRedirect = (msg: string) =>
     res.redirect(
-      `${fallbackOrigin}${returnTo}?oauthError=${encodeURIComponent(msg)}`
+      buildRedirectWithParams(fallbackOrigin, returnTo, { oauthError: msg })
     );
-
-  if (!config) {
-    return failRedirect("Google OAuth is not configured on the server.");
-  }
 
   const oauthError = typeof req.query.error === "string" ? req.query.error : null;
   if (oauthError) {
@@ -808,9 +868,7 @@ export const googleAuthCallback = async (
       algorithms: ["HS256"],
     }) as jwt.JwtPayload;
 
-    if (decoded.returnTo === "/register") {
-      returnTo = "/register";
-    }
+    returnTo = getSafeAuthReturnPath(decoded.returnTo);
 
     if (!decoded.nonce || decoded.nonce !== cookieNonce) {
       return failRedirect("Google OAuth state verification failed.");
@@ -884,6 +942,61 @@ export const googleAuthCallback = async (
       typeof info.picture === "string" && info.picture.trim()
         ? info.picture.trim()
         : null;
+
+    // 2b. Account linking mode initiated from Settings > Personal > Connected Accounts
+    if (decoded.mode === "link" && typeof decoded.linkUserId === "string") {
+      const accessToken = req.cookies?.access_token as string | undefined;
+      if (!accessToken) {
+        return failRedirect("Please sign in again to connect your Google account.");
+      }
+
+      const sessionPayload = jwt.verify(accessToken, accessSecret, {
+        algorithms: ["HS256"],
+      }) as jwt.JwtPayload;
+
+      if (sessionPayload.sub !== decoded.linkUserId) {
+        return failRedirect("Session mismatch while connecting Google account.");
+      }
+
+      const [otherOwner] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.googleId, googleId), ne(users.id, decoded.linkUserId)))
+        .limit(1);
+
+      if (otherOwner) {
+        return failRedirect(
+          "This Google account is already linked to another SprintSync user."
+        );
+      }
+
+      const [currentUser] = await db
+        .select({ id: users.id, avatarUrl: users.avatarUrl })
+        .from(users)
+        .where(eq(users.id, decoded.linkUserId))
+        .limit(1);
+
+      if (!currentUser) {
+        return failRedirect("Account not found.");
+      }
+
+      await db
+        .update(users)
+        .set({
+          googleId,
+          ...(!currentUser.avatarUrl && avatarUrl ? { avatarUrl } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, decoded.linkUserId));
+
+      return res.redirect(
+        buildRedirectWithParams(
+          config.frontendOrigin,
+          "/settings?tab=connected-accounts",
+          { oauthSuccess: "google_linked" }
+        )
+      );
+    }
 
     // 3. Find existing user by googleId or email, or create a new user
     const [existing] = await db
@@ -1311,15 +1424,7 @@ export const verifyLoginOtp = async (
     return res.status(200).json({
       success: true,
       message: "Logged in successfully",
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        title: user.title,
-        avatarUrl: user.avatarUrl,
-        workspaces: userWorkspaces,
-      },
+      user: sanitizeUserPayload(user, userWorkspaces),
     });
   } catch (error) {
     console.error("Verify login OTP error:", error);
@@ -1422,6 +1527,166 @@ export const resetPassword = async (
     console.error("Reset password error:", error);
     return res.status(500).json({
       error: "Internal server error while resetting password",
+      code: "INTERNAL_ERROR",
+    });
+  }
+};
+
+/**
+ * DELETE /api/auth/connections/google
+ * Unlinks Google Sign-In from the authenticated user's account once a password is set.
+ */
+export const disconnectGoogleAccount = async (
+  req: AuthRequest,
+  res: Response
+): Promise<void | Response> => {
+  try {
+    if (!req.user?.id) {
+      return res.status(401).json({
+        error: "Authentication required",
+        code: "UNAUTHORIZED",
+      });
+    }
+
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, req.user.id))
+      .limit(1);
+
+    if (!user) {
+      return res.status(404).json({
+        error: "User not found",
+        code: "USER_NOT_FOUND",
+      });
+    }
+
+    if (!user.googleId) {
+      return res.status(400).json({
+        error: "No Google account is currently linked.",
+        code: "GOOGLE_NOT_CONNECTED",
+      });
+    }
+
+    if (!user.passwordHash) {
+      return res.status(400).json({
+        error:
+          "Set a password before disconnecting Google so you don't lose access to your account.",
+        code: "PASSWORD_REQUIRED_BEFORE_UNLINK",
+      });
+    }
+
+    const [updatedUser] = await db
+      .update(users)
+      .set({
+        googleId: null,
+        authProvider: "EMAIL",
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, user.id))
+      .returning();
+
+    const userWorkspaces = await db
+      .select({
+        id: workspaces.id,
+        name: workspaces.name,
+        slug: workspaces.slug,
+        role: workspaceMembers.role,
+      })
+      .from(workspaceMembers)
+      .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
+      .where(eq(workspaceMembers.userId, user.id));
+
+    return res.status(200).json({
+      success: true,
+      message: "Google account disconnected",
+      user: sanitizeUserPayload(updatedUser!, userWorkspaces),
+    });
+  } catch (error) {
+    console.error("Disconnect Google error:", error);
+    return res.status(500).json({
+      error: "Internal server error while disconnecting Google account",
+      code: "INTERNAL_ERROR",
+    });
+  }
+};
+
+/**
+ * PATCH /api/auth/preferences
+ * Persists user interface preferences and Inbox notification filters.
+ */
+export const updateUserPreferences = async (
+  req: AuthRequest,
+  res: Response
+): Promise<void | Response> => {
+  try {
+    if (!req.user?.id) {
+      return res.status(401).json({
+        error: "Authentication required",
+        code: "UNAUTHORIZED",
+      });
+    }
+
+    const parseResult = updatePreferencesSchema.safeParse(req.body);
+    if (!parseResult.success) {
+      return res.status(400).json({
+        error: "Validation failed",
+        code: "VALIDATION_ERROR",
+        details: parseResult.error.flatten().fieldErrors,
+      });
+    }
+
+    const [existing] = await db
+      .select({ preferences: users.preferences })
+      .from(users)
+      .where(eq(users.id, req.user.id))
+      .limit(1);
+
+    if (!existing) {
+      return res.status(404).json({
+        error: "User not found",
+        code: "USER_NOT_FOUND",
+      });
+    }
+
+    const current = normalizeUserPreferences(existing.preferences);
+    const merged = normalizeUserPreferences({
+      defaultIssueViewMode:
+        parseResult.data.defaultIssueViewMode ?? current.defaultIssueViewMode,
+      notifications: {
+        ...current.notifications,
+        ...(parseResult.data.notifications ?? {}),
+      },
+    });
+
+    const [updatedUser] = await db
+      .update(users)
+      .set({
+        preferences: merged,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, req.user.id))
+      .returning();
+
+    const userWorkspaces = await db
+      .select({
+        id: workspaces.id,
+        name: workspaces.name,
+        slug: workspaces.slug,
+        role: workspaceMembers.role,
+      })
+      .from(workspaceMembers)
+      .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
+      .where(eq(workspaceMembers.userId, req.user.id));
+
+    return res.status(200).json({
+      success: true,
+      user: sanitizeUserPayload(updatedUser!, userWorkspaces),
+    });
+  } catch (error) {
+    console.error("Update user preferences error:", error);
+    return res.status(500).json({
+      error: "Internal server error while saving preferences",
       code: "INTERNAL_ERROR",
     });
   }

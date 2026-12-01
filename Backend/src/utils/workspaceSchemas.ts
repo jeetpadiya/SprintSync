@@ -39,3 +39,36 @@ export type InviteTeammatesInput = z.infer<typeof inviteTeammatesSchema>;
 export type UpdateWorkspaceMemberRoleInput = z.infer<
   typeof updateWorkspaceMemberRoleSchema
 >;
+
+export const updateWorkspaceSettingsSchema = z.object({
+  workspaceId: z.string().uuid().optional(),
+  issueDefaults: z
+    .object({
+      defaultStatus: z
+        .enum(["BACKLOG", "TODO", "IN_PROGRESS", "IN_REVIEW", "DONE", "CANCELED"])
+        .optional(),
+      autoAssignCreator: z.boolean().optional(),
+    })
+    .optional(),
+  projectDefaults: z
+    .object({
+      requireLead: z.boolean().optional(),
+      autoCalculateProgress: z.boolean().optional(),
+      weeklyHealthReminders: z.boolean().optional(),
+    })
+    .optional(),
+  features: z
+    .object({
+      cycles: z.boolean().optional(),
+      triage: z.boolean().optional(),
+      subIssuesAndRelations: z.boolean().optional(),
+      documents: z.boolean().optional(),
+      reviews: z.boolean().optional(),
+      agent: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+export type UpdateWorkspaceSettingsInput = z.infer<
+  typeof updateWorkspaceSettingsSchema
+>;

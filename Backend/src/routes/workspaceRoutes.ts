@@ -6,6 +6,8 @@ import {
   inviteTeammates,
   updateWorkspaceMemberRole,
   removeWorkspaceMember,
+  getWorkspaceSettings,
+  updateWorkspaceSettings,
 } from "../controllers/workspaceController.js";
 import { requireAuth } from "../middleware/authMiddleware.js";
 
@@ -13,6 +15,12 @@ const router = Router();
 
 // GET /api/workspaces (Protected)
 router.get("/", requireAuth, getUserWorkspaces);
+
+// GET /api/workspaces/settings (Protected)
+router.get("/settings", requireAuth, getWorkspaceSettings);
+
+// PATCH /api/workspaces/settings (Admin only)
+router.patch("/settings", requireAuth, updateWorkspaceSettings);
 
 // GET /api/workspaces/members (Protected)
 router.get("/members", requireAuth, getWorkspaceMembers);

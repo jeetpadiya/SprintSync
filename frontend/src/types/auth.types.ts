@@ -5,6 +5,16 @@ export interface WorkspaceSummary {
   role?: string;
 }
 
+export interface UserPreferences {
+  defaultIssueViewMode: "list" | "board";
+  notifications: {
+    assignments: boolean;
+    mentions: boolean;
+    statusChanges: boolean;
+    comments: boolean;
+  };
+}
+
 export interface User {
   id: string;
   name: string;
@@ -12,6 +22,10 @@ export interface User {
   role: string;
   title?: string | null;
   avatarUrl?: string | null;
+  hasPassword?: boolean;
+  googleConnected?: boolean;
+  authProvider?: string;
+  preferences?: UserPreferences;
   workspaces?: WorkspaceSummary[];
   createdAt?: string;
   updatedAt?: string;
@@ -21,11 +35,13 @@ export interface RegisterInput {
   name: string;
   email: string;
   password: string;
+  turnstileToken?: string;
 }
 
 export interface LoginInput {
   email: string;
   password: string;
+  turnstileToken?: string;
 }
 
 export interface AuthResponse {

@@ -136,6 +136,13 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       queryClient.invalidateQueries({ queryKey: ["views"] });
     };
 
+    const handleWorkspaceSettingsChanged = (payload: TeamChangedPayload) => {
+      if (payload?.sourceSocketId && payload.sourceSocketId === socket.id) {
+        return;
+      }
+      queryClient.invalidateQueries({ queryKey: ["workspace-settings"] });
+    };
+
     const handleIssuePresence = (payload: IssuePresencePayload) => {
       if (!payload?.issueId) return;
       setIssueViewers(payload.issueId, payload.viewers ?? []);
@@ -154,6 +161,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     socket.on("notification:created", handleNotificationEvent);
     socket.on("notification:updated", handleNotificationEvent);
     socket.on("view:changed", handleViewChanged);
+    socket.on("workspace:settings_changed", handleWorkspaceSettingsChanged);
     socket.on("issue:presence", handleIssuePresence);
 
     if (!socket.connected) {
@@ -176,6 +184,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       socket.off("notification:created", handleNotificationEvent);
       socket.off("notification:updated", handleNotificationEvent);
       socket.off("view:changed", handleViewChanged);
+      socket.off("workspace:settings_changed", handleWorkspaceSettingsChanged);
       socket.off("issue:presence", handleIssuePresence);
     };
   }, [

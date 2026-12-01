@@ -14,6 +14,7 @@ import {
   createWorkspaceSchema,
   inviteTeammatesSchema,
   updateWorkspaceMemberRoleSchema,
+  updateWorkspaceSettingsSchema,
 } from "../utils/workspaceSchemas.js";
 import {
   WORKSPACE_ADMIN_ROLES,
@@ -21,6 +22,8 @@ import {
   uuidSchema,
 } from "../utils/rbac.js";
 import { sendWorkspaceInvitationEmail } from "../services/emailService.js";
+import { normalizeWorkspaceSettings } from "../utils/settingsDefaults.js";
+import { emitWorkspaceEvent, getSourceSocketId } from "../socket.js";
 
 /**
  * GET /api/workspaces
@@ -514,6 +517,146 @@ export const removeWorkspaceMember = async (
     console.error("Remove workspace member error:", error);
     return res.status(500).json({
       error: "Internal server error while removing workspace member",
+      code: "INTERNAL_ERROR",
+    });
+  }
+};
+
+/**
+ * GET /api/workspaces/settings
+ * Returns persisted workspace defaults and feature flags for the active workspace.
+ */
+export const getWorkspaceSettings = async (
+  req: AuthRequest,
+  res: Response
+): Promise<void | Response> => {
+  try {
+    if (!req.user?.id) {
+      return res.status(401).json({
+        error: "Authentication required",
+        code: "UNAUTHORIZED",
+      });
+    }
+
+    const queryWorkspaceId =
+      typeof req.query.workspaceId === "string"
+        ? req.query.workspaceId
+        : undefined;
+
+    const access = await resolveWorkspaceAccess(
+      req.user.id,
+      queryWorkspaceId,
+      res,
+      { allowEmptyIfNoWorkspace: true }
+    );
+    if (!access) return;
+
+    if (!access.workspaceId) {
+      return res.status(200).json({
+        success: true,
+        settings: normalizeWorkspaceSettings(null),
+      });
+    }
+
+    const [ws] = await db
+      .select({ settings: workspaces.settings })
+      .from(workspaces)
+      .where(eq(workspaces.id, access.workspaceId))
+      .limit(1);
+
+    return res.status(200).json({
+      success: true,
+      settings: normalizeWorkspaceSettings(ws?.settings),
+    });
+  } catch (error) {
+    console.error("Get workspace settings error:", error);
+    return res.status(500).json({
+      error: "Internal server error while loading workspace settings",
+      code: "INTERNAL_ERROR",
+    });
+  }
+};
+
+/**
+ * PATCH /api/workspaces/settings
+ * Persists workspace-wide issue defaults, project defaults, and feature flags (ADMIN only).
+ */
+export const updateWorkspaceSettings = async (
+  req: AuthRequest,
+  res: Response
+): Promise<void | Response> => {
+  try {
+    if (!req.user?.id) {
+      return res.status(401).json({
+        error: "Authentication required",
+        code: "UNAUTHORIZED",
+      });
+    }
+
+    const parseResult = updateWorkspaceSettingsSchema.safeParse(req.body);
+    if (!parseResult.success) {
+      return res.status(400).json({
+        error: "Validation failed",
+        code: "VALIDATION_ERROR",
+        details: parseResult.error.flatten().fieldErrors,
+      });
+    }
+
+    const { workspaceId, issueDefaults, projectDefaults, features } =
+      parseResult.data;
+
+    const access = await resolveWorkspaceAccess(
+      req.user.id,
+      workspaceId,
+      res,
+      { allowedRoles: WORKSPACE_ADMIN_ROLES }
+    );
+    if (!access || !access.workspaceId) return;
+
+    const [existing] = await db
+      .select({ settings: workspaces.settings })
+      .from(workspaces)
+      .where(eq(workspaces.id, access.workspaceId))
+      .limit(1);
+
+    const current = normalizeWorkspaceSettings(existing?.settings);
+    const merged = normalizeWorkspaceSettings({
+      issueDefaults: {
+        ...current.issueDefaults,
+        ...(issueDefaults ?? {}),
+      },
+      projectDefaults: {
+        ...current.projectDefaults,
+        ...(projectDefaults ?? {}),
+      },
+      features: {
+        ...current.features,
+        ...(features ?? {}),
+      },
+    });
+
+    await db
+      .update(workspaces)
+      .set({
+        settings: merged,
+        updatedAt: new Date(),
+      })
+      .where(eq(workspaces.id, access.workspaceId));
+
+    emitWorkspaceEvent(access.workspaceId, "workspace:settings_changed", {
+      workspaceId: access.workspaceId,
+      settings: merged,
+      sourceSocketId: getSourceSocketId(req),
+    });
+
+    return res.status(200).json({
+      success: true,
+      settings: merged,
+    });
+  } catch (error) {
+    console.error("Update workspace settings error:", error);
+    return res.status(500).json({
+      error: "Internal server error while saving workspace settings",
       code: "INTERNAL_ERROR",
     });
   }

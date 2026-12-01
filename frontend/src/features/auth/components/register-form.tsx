@@ -12,12 +12,18 @@ import { ApiError } from "@/lib/api-client";
 import { registerSchema, RegisterFormData } from "@/lib/schemas/auth.schema";
 import { getPostAuthPath } from "@/lib/auth-routing";
 import { GoogleAuthButton } from "@/features/auth/components/google-auth-button";
+import {
+  isTurnstileEnabled,
+  TurnstileWidget,
+} from "@/features/auth/components/turnstile-widget";
 import { Layers, Loader2 } from "lucide-react";
 
 export function RegisterForm() {
   const router = useRouter();
   const { user, setUser, isAuthenticated, isLoading } = useAuthStore();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
 
   // If user is already authenticated, redirect intelligently based on setup state
   useEffect(() => {
@@ -43,9 +49,17 @@ export function RegisterForm() {
   }, [setValue]);
 
   const onSubmit = async (data: RegisterFormData) => {
+    if (isTurnstileEnabled && !turnstileToken) {
+      toast.error("Please complete the verification check");
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      const response = await authApi.register(data);
+      const response = await authApi.register({
+        ...data,
+        ...(turnstileToken ? { turnstileToken } : {}),
+      });
       setUser(response.user);
       toast.success("Account created", {
         description: response.user.email,
@@ -53,6 +67,7 @@ export function RegisterForm() {
       // Replace history entry and route according to user's onboarding state
       router.replace(getPostAuthPath(response.user));
     } catch (error) {
+      setTurnstileResetSignal((n) => n + 1);
       if (error instanceof ApiError) {
         toast.error(error.message);
       } else {
@@ -145,9 +160,14 @@ export function RegisterForm() {
           )}
         </div>
 
+        <TurnstileWidget
+          resetSignal={turnstileResetSignal}
+          onTokenChange={setTurnstileToken}
+        />
+
         <button
           type="submit"
-          disabled={isSubmitting}
+          disabled={isSubmitting || (isTurnstileEnabled && !turnstileToken)}
           className="mt-1 flex h-8 w-full items-center justify-center rounded-[var(--radius)] bg-[var(--accent)] text-[13px] font-medium text-[var(--text)] transition-colors duration-100 ease-out hover:bg-[var(--accent-hover)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)] disabled:opacity-50 cursor-pointer"
         >
           {isSubmitting ? (

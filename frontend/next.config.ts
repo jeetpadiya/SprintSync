@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
 
-const backendUrl = process.env.BACKEND_URL || "http://localhost:5000";
+const rawBackendUrl = process.env.BACKEND_URL?.trim();
+if (!rawBackendUrl) {
+  throw new Error(
+    'FATAL: Required environment variable "BACKEND_URL" is missing or empty.'
+  );
+}
+const backendUrl = rawBackendUrl.replace(/\/+$/, "");
 
 const nextConfig: NextConfig = {
   /* config options here */

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { User } from "@/types/auth.types";
+import { useUIStore } from "@/store/useUIStore";
 
 const ACTIVE_WORKSPACE_STORAGE_KEY = "sprintsync_active_workspace_id";
 
@@ -49,6 +50,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         : (workspaces[0]?.id ?? null);
 
     writeStoredWorkspaceId(matched);
+    if (user?.preferences?.defaultIssueViewMode) {
+      useUIStore
+        .getState()
+        .setIssueViewMode(user.preferences.defaultIssueViewMode);
+    }
     set({
       user,
       activeWorkspaceId: matched,

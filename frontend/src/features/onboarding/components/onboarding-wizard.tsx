@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { ProfileStep } from "./profile-step";
 import { InviteStep } from "./invite-step";
 import { GithubStep } from "./github-step";
-import { SlackStep } from "./slack-step";
 import { UpdatesStep } from "./updates-step";
 import { OnboardingCanvas } from "./onboarding-canvas";
 
@@ -14,7 +13,7 @@ export function OnboardingWizard() {
   const [currentStep, setCurrentStep] = useState(1);
 
   const goToNextStep = () => {
-    setCurrentStep((prev) => Math.min(prev + 1, 5));
+    setCurrentStep((prev) => Math.min(prev + 1, 4));
   };
 
   const handleFinish = () => {
@@ -38,9 +37,6 @@ export function OnboardingWizard() {
               <GithubStep onNext={goToNextStep} onSkip={goToNextStep} />
             )}
             {currentStep === 4 && (
-              <SlackStep onNext={goToNextStep} onSkip={goToNextStep} />
-            )}
-            {currentStep === 5 && (
               <UpdatesStep onComplete={handleFinish} />
             )}
           </div>
@@ -52,9 +48,9 @@ export function OnboardingWizard() {
         </div>
       </div>
 
-      {/* Bottom Step Indicator Dots (5 steps, dynamically active) */}
+      {/* Bottom Step Indicator Dots (4 steps, dynamically active) */}
       <div className="absolute bottom-6 left-0 right-0 flex items-center justify-center gap-1.5 pointer-events-none">
-        {[1, 2, 3, 4, 5].map((stepNum) => (
+        {[1, 2, 3, 4].map((stepNum) => (
           <span
             key={stepNum}
             className={`h-1.5 transition-all duration-200 ease-out ${

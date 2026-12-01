@@ -1,6 +1,36 @@
 import { pgTable, uuid, varchar, text, timestamp, boolean, integer, doublePrecision, jsonb, uniqueIndex, vector } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
+export interface UserPreferencesConfig {
+  defaultIssueViewMode?: "list" | "board";
+  notifications?: {
+    assignments?: boolean;
+    mentions?: boolean;
+    statusChanges?: boolean;
+    comments?: boolean;
+  };
+}
+
+export interface WorkspaceSettingsConfig {
+  issueDefaults?: {
+    defaultStatus?: "BACKLOG" | "TODO" | "IN_PROGRESS" | "IN_REVIEW" | "DONE" | "CANCELED";
+    autoAssignCreator?: boolean;
+  };
+  projectDefaults?: {
+    requireLead?: boolean;
+    autoCalculateProgress?: boolean;
+    weeklyHealthReminders?: boolean;
+  };
+  features?: {
+    cycles?: boolean;
+    triage?: boolean;
+    subIssuesAndRelations?: boolean;
+    documents?: boolean;
+    reviews?: boolean;
+    agent?: boolean;
+  };
+}
+
 // 1. Users Table
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -12,6 +42,10 @@ export const users = pgTable("users", {
   role: varchar("role", { length: 50 }).default("MEMBER").notNull(), // ADMIN, MEMBER, GUEST
   title: varchar("title", { length: 100 }), // Job title, e.g. "Software Engineer"
   avatarUrl: text("avatar_url"),
+  preferences: jsonb("preferences")
+    .$type<UserPreferencesConfig>()
+    .default({})
+    .notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
@@ -37,6 +71,10 @@ export const workspaces = pgTable("workspaces", {
   slug: varchar("slug", { length: 100 }).notNull().unique(),
   region: varchar("region", { length: 50 }).default("europe").notNull(), // europe, asia
   logoUrl: text("logo_url"),
+  settings: jsonb("settings")
+    .$type<WorkspaceSettingsConfig>()
+    .default({})
+    .notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

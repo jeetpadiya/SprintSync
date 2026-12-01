@@ -1,6 +1,11 @@
+import { inArray } from "drizzle-orm";
 import { db } from "../db/db.js";
-import { notifications } from "../db/schema.js";
+import { notifications, users } from "../db/schema.js";
 import { emitUserEvent } from "../socket.js";
+import {
+  NormalizedUserPreferences,
+  normalizeUserPreferences,
+} from "../utils/settingsDefaults.js";
 
 export type NotificationType =
   | "ISSUE_ASSIGNED"
@@ -21,8 +26,30 @@ export interface CreateNotificationInput {
   metadata?: Record<string, unknown>;
 }
 
+function isNotificationAllowed(
+  type: NotificationType,
+  prefs: NormalizedUserPreferences
+): boolean {
+  switch (type) {
+    case "ISSUE_ASSIGNED":
+      return prefs.notifications.assignments;
+    case "ISSUE_MENTIONED":
+      return prefs.notifications.mentions;
+    case "ISSUE_STATUS_CHANGED":
+      return prefs.notifications.statusChanges;
+    case "ISSUE_COMMENT":
+      return prefs.notifications.comments;
+    case "PR_LINKED":
+    case "PR_MERGED":
+      return true;
+    default:
+      return true;
+  }
+}
+
 /**
- * Inserts notifications (skipping self-notifications and duplicates) and pushes live events.
+ * Inserts notifications (respecting recipient notification preferences, skipping self/duplicates)
+ * and pushes live events.
  */
 export async function createNotifications(
   entries: CreateNotificationInput[]
@@ -39,10 +66,31 @@ export async function createNotifications(
     }
   }
 
-  const values = Array.from(deduped.values());
-  if (values.length === 0) return;
+  const uniqueEntries = Array.from(deduped.values());
+  if (uniqueEntries.length === 0) return;
 
   try {
+    const recipientIds = Array.from(
+      new Set(uniqueEntries.map((e) => e.recipientId))
+    );
+    const recipientRows = await db
+      .select({ id: users.id, preferences: users.preferences })
+      .from(users)
+      .where(inArray(users.id, recipientIds));
+
+    const prefsByUser = new Map<string, NormalizedUserPreferences>();
+    for (const row of recipientRows) {
+      prefsByUser.set(row.id, normalizeUserPreferences(row.preferences));
+    }
+
+    const values = uniqueEntries.filter((entry) => {
+      const prefs = prefsByUser.get(entry.recipientId);
+      if (!prefs) return true;
+      return isNotificationAllowed(entry.type, prefs);
+    });
+
+    if (values.length === 0) return;
+
     const inserted = await db
       .insert(notifications)
       .values(
