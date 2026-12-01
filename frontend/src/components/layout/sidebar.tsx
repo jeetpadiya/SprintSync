@@ -14,6 +14,7 @@ import {
 } from "@/features/workspaces/hooks/use-workspace-settings";
 import { useActiveWorkspace, useAuthStore } from "@/store/useAuthStore";
 import { useModalStore } from "@/store/useModalStore";
+import { WorkspaceMorePopover } from "@/components/layout/workspace-more-popover";
 import {
   Inbox,
   CircleDot,
@@ -56,8 +57,10 @@ export function Sidebar() {
   const [newTeamName, setNewTeamName] = useState("");
   const [newTeamKey, setNewTeamKey] = useState("");
   const [tryOpen, setTryOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const menuContainerRef = useRef<HTMLDivElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
 
   const isInboxActive = pathname === "/" || pathname === "/dashboard";
   const isMyIssuesActive = pathname.startsWith("/my-issues");
@@ -438,8 +441,19 @@ export function Sidebar() {
               </Link>
 
               <button
+                ref={moreButtonRef}
                 type="button"
-                className="flex h-7 w-full items-center gap-2 rounded-[var(--radius)] px-2 text-[13px] text-[var(--text-3)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-2)] transition-colors cursor-pointer"
+                aria-expanded={moreOpen}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setMoreOpen((v) => !v);
+                }}
+                className={`flex h-7 w-full items-center gap-2 rounded-[var(--radius)] px-2 text-[13px] transition-colors cursor-pointer ${
+                  moreOpen
+                    ? "bg-[rgba(255,255,255,0.06)] text-[var(--text)] font-medium"
+                    : "text-[var(--text-3)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-2)]"
+                }`}
               >
                 <MoreHorizontal className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
                 <span>More</span>
@@ -664,6 +678,12 @@ export function Sidebar() {
           )}
         </div>
       </nav>
+
+      <WorkspaceMorePopover
+        open={moreOpen}
+        anchorRef={moreButtonRef}
+        onClose={() => setMoreOpen(false)}
+      />
     </aside>
   );
 }
