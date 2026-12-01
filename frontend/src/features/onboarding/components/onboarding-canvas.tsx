@@ -1,6 +1,7 @@
 "use client";
 
-import { Layers, GitMerge } from "lucide-react";
+import { GitMerge } from "lucide-react";
+import { SprintSyncLogo } from "@/components/ui/sprintsync-logo";
 
 interface OnboardingCanvasProps {
   step: number;
@@ -15,9 +16,7 @@ export function OnboardingCanvas({ step }: OnboardingCanvasProps) {
       {/* Step 1: Brand & Logo */}
       {step === 1 && (
         <div className="flex flex-col items-center gap-3 text-center transition-opacity duration-300 ease-out">
-          <div className="flex h-14 w-14 items-center justify-center rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-elev)] text-[var(--text-3)] shadow-sm">
-            <Layers className="h-7 w-7 text-[var(--text-3)]" strokeWidth={1.5} />
-          </div>
+          <SprintSyncLogo className="h-14 w-14 rounded-[12px] shadow-sm" />
           <span className="text-[24px] font-medium tracking-tight text-[var(--text-2)]">
             SprintSync
           </span>
