@@ -1,13 +1,17 @@
+import "dotenv/config";
 import http from "node:http";
-import dotenv from "dotenv";
 import app from "./app.js";
 import { db } from "./db/db.js";
 import { sql } from "drizzle-orm";
 import { initSocketServer } from "./socket.js";
+import { requireEnv, validateBackendEnv } from "./utils/env.js";
 
-dotenv.config();
+validateBackendEnv();
 
-const PORT = process.env.PORT || 5000;
+const PORT = Number(requireEnv("PORT"));
+if (!Number.isInteger(PORT) || PORT <= 0) {
+  throw new Error(`FATAL: Invalid PORT value "${process.env.PORT}".`);
+}
 
 const httpServer = http.createServer(app);
 initSocketServer(httpServer);

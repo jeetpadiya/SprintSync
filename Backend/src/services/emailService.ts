@@ -1,3 +1,4 @@
+import { hasEnv, requireEnv } from "../utils/env.js";
 import {
   buildLoginOtpEmail,
   buildPasswordResetEmail,
@@ -33,14 +34,14 @@ async function sendResendEmail(payload: {
   html: string;
   text: string;
 }): Promise<SendEmailResult> {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) {
-    console.warn("RESEND_API_KEY is not configured; skipping email send.");
-    return { sent: false, error: "RESEND_API_KEY not configured" };
+  if (!hasEnv("RESEND_API_KEY")) {
+    return { sent: false, error: "RESEND_API_KEY is not configured" };
   }
 
-  const fromEmail =
-    process.env.RESEND_FROM_EMAIL || "SprintSync <onboarding@resend.dev>";
+  const apiKey = requireEnv("RESEND_API_KEY");
+  const fromEmail = hasEnv("RESEND_FROM_EMAIL")
+    ? requireEnv("RESEND_FROM_EMAIL")
+    : "SprintSync <onboarding@resend.dev>";
 
   try {
     const response = await fetch(RESEND_API_ENDPOINT, {
@@ -80,10 +81,7 @@ async function sendResendEmail(payload: {
 export async function sendWorkspaceInvitationEmail(
   input: SendWorkspaceInviteInput
 ): Promise<SendEmailResult> {
-  const clientUrl = (process.env.CLIENT_URL || "http://localhost:3000").replace(
-    /\/+$/,
-    ""
-  );
+  const clientUrl = requireEnv("APP_URL").replace(/\/+$/, "");
   const inviteUrl = `${clientUrl}/register?email=${encodeURIComponent(input.to)}`;
 
   const { subject, html, text } = buildWorkspaceInviteEmail({
@@ -124,10 +122,7 @@ export async function sendLoginOtpEmail(
 export async function sendPasswordResetEmail(
   input: SendLoginOtpInput
 ): Promise<SendEmailResult> {
-  const clientUrl = (process.env.CLIENT_URL || "http://localhost:3000").replace(
-    /\/+$/,
-    ""
-  );
+  const clientUrl = requireEnv("APP_URL").replace(/\/+$/, "");
   const resetUrl = `${clientUrl}/forgot-password?email=${encodeURIComponent(
     input.to
   )}&code=${encodeURIComponent(input.code)}`;

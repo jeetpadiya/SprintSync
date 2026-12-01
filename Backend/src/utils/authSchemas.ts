@@ -89,3 +89,17 @@ export const updateProfileSchema = z.object({
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+
+export const updatePreferencesSchema = z.object({
+  defaultIssueViewMode: z.enum(["list", "board"]).optional(),
+  notifications: z
+    .object({
+      assignments: z.boolean().optional(),
+      mentions: z.boolean().optional(),
+      statusChanges: z.boolean().optional(),
+      comments: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+export type UpdatePreferencesInput = z.infer<typeof updatePreferencesSchema>;

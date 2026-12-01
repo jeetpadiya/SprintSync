@@ -15,7 +15,7 @@ import {
 } from "../utils/rbac.js";
 import { getSourceSocketId } from "../socket.js";
 import {
-  getGeminiApiKey,
+  hasGeminiApiKey,
   reindexWorkspaceEmbeddings,
 } from "../services/ragService.js";
 import { runAgentChat } from "../services/agentService.js";
@@ -65,7 +65,7 @@ export const getAgentStatus = async (
     );
     if (!access) return;
 
-    const configured = Boolean(getGeminiApiKey());
+    const configured = hasGeminiApiKey();
     if (!access.workspaceId) {
       return res.status(200).json({
         success: true,
@@ -190,7 +190,7 @@ export const sendAgentMessage = async (
       });
     }
 
-    if (!getGeminiApiKey()) {
+    if (!hasGeminiApiKey()) {
       return res.status(503).json({
         error: "GEMINI_API_KEY is not configured in Backend/.env",
         code: "GEMINI_NOT_CONFIGURED",
@@ -343,7 +343,7 @@ export const reindexWorkspace = async (
       });
     }
 
-    if (!getGeminiApiKey()) {
+    if (!hasGeminiApiKey()) {
       return res.status(503).json({
         error: "GEMINI_API_KEY is not configured in Backend/.env",
         code: "GEMINI_NOT_CONFIGURED",

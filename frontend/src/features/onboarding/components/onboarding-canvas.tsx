@@ -1,6 +1,6 @@
 "use client";
 
-import { Layers, GitMerge, MessageSquare, Sparkles, Users } from "lucide-react";
+import { Layers, GitMerge } from "lucide-react";
 
 interface OnboardingCanvasProps {
   step: number;
@@ -104,36 +104,8 @@ export function OnboardingCanvas({ step }: OnboardingCanvasProps) {
         </div>
       )}
 
-      {/* Step 4: Slack Notifications Thread Mockup */}
+      {/* Step 4: Cycles / Velocity Updates Mockup */}
       {step === 4 && (
-        <div className="flex flex-col gap-3 w-full max-w-[320px] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-elev)] p-3.5 text-[12px] opacity-80 transition-opacity duration-300 ease-out">
-          <div className="flex items-start gap-2.5">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#6366f1] text-[11px] font-medium text-white">
-              A
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-medium text-[var(--text)]">andreas</span>
-                <span className="text-[10px] text-[var(--text-4)]">11:07 AM</span>
-              </div>
-              <p className="mt-1 text-[12px] text-[var(--text-3)] leading-relaxed">
-                Feels like we could render sooner and load the rest in the background.
-              </p>
-            </div>
-          </div>
-
-          <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-2">
-            <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-4)]">
-              <Layers className="h-3 w-3 text-[var(--accent)]" strokeWidth={1.5} />
-              <span className="font-medium text-[var(--text-3)]">SprintSync</span>
-              <span>created issue ENG-248</span>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Step 5: Cycles / Velocity Updates Mockup */}
-      {step === 5 && (
         <div className="flex flex-col gap-3 w-full max-w-[300px] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-elev)] p-4 opacity-80 transition-opacity duration-300 ease-out">
           <div className="flex items-center justify-between">
             <span className="text-[12px] font-medium text-[var(--text-3)]">

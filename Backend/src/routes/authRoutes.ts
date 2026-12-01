@@ -13,9 +13,12 @@ import {
   verifyLoginOtp,
   requestPasswordReset,
   resetPassword,
+  disconnectGoogleAccount,
+  updateUserPreferences,
 } from "../controllers/authController.js";
 import { requireAuth } from "../middleware/authMiddleware.js";
 import { createRateLimiter } from "../middleware/rateLimitMiddleware.js";
+import { verifyTurnstile } from "../middleware/turnstileMiddleware.js";
 
 const router = Router();
 
@@ -41,19 +44,19 @@ const otpVerifyLimiter = createRateLimiter({
 });
 
 // POST /api/auth/register
-router.post("/register", authCredentialsLimiter, register);
+router.post("/register", authCredentialsLimiter, verifyTurnstile, register);
 
 // POST /api/auth/login
-router.post("/login", authCredentialsLimiter, login);
+router.post("/login", authCredentialsLimiter, verifyTurnstile, login);
 
 // POST /api/auth/otp/request
-router.post("/otp/request", otpRequestLimiter, requestLoginOtp);
+router.post("/otp/request", otpRequestLimiter, verifyTurnstile, requestLoginOtp);
 
 // POST /api/auth/otp/verify
 router.post("/otp/verify", otpVerifyLimiter, verifyLoginOtp);
 
 // POST /api/auth/forgot-password
-router.post("/forgot-password", otpRequestLimiter, requestPasswordReset);
+router.post("/forgot-password", otpRequestLimiter, verifyTurnstile, requestPasswordReset);
 
 // POST /api/auth/reset-password
 router.post("/reset-password", otpVerifyLimiter, resetPassword);
@@ -78,5 +81,11 @@ router.get("/me", requireAuth, getMe);
 
 // PATCH /api/auth/profile (Protected)
 router.patch("/profile", requireAuth, updateProfile);
+
+// PATCH /api/auth/preferences (Protected)
+router.patch("/preferences", requireAuth, updateUserPreferences);
+
+// DELETE /api/auth/connections/google (Protected)
+router.delete("/connections/google", requireAuth, disconnectGoogleAccount);
 
 export default router;

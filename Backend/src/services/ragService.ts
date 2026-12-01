@@ -9,6 +9,7 @@ import {
   teams,
   workspaceEmbeddings,
 } from "../db/schema.js";
+import { hasEnv, requireEnv } from "../utils/env.js";
 
 const EMBEDDING_MODEL = "gemini-embedding-001";
 const EMBEDDING_DIM = 768;
@@ -16,17 +17,17 @@ const EMBEDDING_DIM = 768;
 let cachedAiClient: GoogleGenAI | null = null;
 let cachedKey: string | null = null;
 
+export function hasGeminiApiKey(): boolean {
+  return hasEnv("GEMINI_API_KEY");
+}
+
 export function getGeminiApiKey(): string {
-  return (
-    process.env.GEMINI_API_KEY ||
-    process.env.GOOGLE_API_KEY ||
-    ""
-  ).trim();
+  return requireEnv("GEMINI_API_KEY");
 }
 
 export function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = getGeminiApiKey();
-  if (!apiKey) return null;
+  if (!hasEnv("GEMINI_API_KEY")) return null;
+  const apiKey = requireEnv("GEMINI_API_KEY");
 
   if (!cachedAiClient || cachedKey !== apiKey) {
     cachedAiClient = new GoogleGenAI({ apiKey });

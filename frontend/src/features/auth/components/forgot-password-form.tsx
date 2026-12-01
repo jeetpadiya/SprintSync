@@ -6,6 +6,10 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { authApi } from "@/features/auth/api/auth-api";
 import { ApiError } from "@/lib/api-client";
+import {
+  isTurnstileEnabled,
+  TurnstileWidget,
+} from "@/features/auth/components/turnstile-widget";
 import { ArrowLeft, KeyRound, Loader2, RotateCw } from "lucide-react";
 
 function formatCountdown(totalSeconds: number): string {
@@ -25,6 +29,8 @@ export function ForgotPasswordForm() {
 
   const [resendUntilMs, setResendUntilMs] = useState<number | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
 
   // Support pre-filling ?email=...&code=... from password reset email link
   useEffect(() => {
@@ -69,17 +75,26 @@ export function ForgotPasswordForm() {
       return;
     }
     if (secondsLeft > 0 || isSubmitting) return;
+    if (isTurnstileEnabled && !turnstileToken) {
+      toast.error("Please complete the verification check");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
-      const res = await authApi.forgotPassword(normalizedEmail);
+      const res = await authApi.forgotPassword(
+        normalizedEmail,
+        turnstileToken ?? undefined
+      );
       const cooldown = res.cooldownSeconds || 120;
       setResendUntilMs(Date.now() + cooldown * 1000);
       setStep("reset");
+      setTurnstileResetSignal((n) => n + 1);
       toast.success("Reset code sent", {
         description: `Check ${normalizedEmail} for your 6-digit reset code.`,
       });
     } catch (error) {
+      setTurnstileResetSignal((n) => n + 1);
       if (error instanceof ApiError) {
         toast.error(error.message);
         if (error.retryAfterSeconds && error.retryAfterSeconds > 0) {
@@ -170,9 +185,18 @@ export function ForgotPasswordForm() {
             </p>
           </div>
 
+          <TurnstileWidget
+            resetSignal={turnstileResetSignal}
+            onTokenChange={setTurnstileToken}
+          />
+
           <button
             type="submit"
-            disabled={isSubmitting || secondsLeft > 0}
+            disabled={
+              isSubmitting ||
+              secondsLeft > 0 ||
+              (isTurnstileEnabled && !turnstileToken)
+            }
             className="mt-1 flex h-8 w-full items-center justify-center rounded-[var(--radius)] bg-[var(--accent)] text-[13px] font-medium text-[var(--text)] transition-colors duration-100 ease-out hover:bg-[var(--accent-hover)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)] disabled:opacity-50 cursor-pointer"
           >
             {isSubmitting ? (
@@ -254,21 +278,33 @@ export function ForgotPasswordForm() {
             )}
           </button>
 
-          <div className="flex items-center justify-between pt-1 text-[12px]">
-            <span className="text-[var(--text-4)]">
-              {secondsLeft > 0
-                ? `Resend available in ${formatCountdown(secondsLeft)}`
-                : "Didn't receive the code?"}
-            </span>
-            <button
-              type="button"
-              disabled={secondsLeft > 0 || isSubmitting}
-              onClick={() => void handleRequestReset()}
-              className="inline-flex items-center gap-1 font-medium text-[var(--text-2)] hover:text-[var(--text)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-            >
-              <RotateCw className="h-3 w-3" strokeWidth={1.6} />
-              <span>Resend code</span>
-            </button>
+          <div className="space-y-2.5 pt-1">
+            {secondsLeft === 0 && isTurnstileEnabled && (
+              <TurnstileWidget
+                resetSignal={turnstileResetSignal}
+                onTokenChange={setTurnstileToken}
+              />
+            )}
+            <div className="flex items-center justify-between text-[12px]">
+              <span className="text-[var(--text-4)]">
+                {secondsLeft > 0
+                  ? `Resend available in ${formatCountdown(secondsLeft)}`
+                  : "Didn't receive the code?"}
+              </span>
+              <button
+                type="button"
+                disabled={
+                  secondsLeft > 0 ||
+                  isSubmitting ||
+                  (isTurnstileEnabled && !turnstileToken)
+                }
+                onClick={() => void handleRequestReset()}
+                className="inline-flex items-center gap-1 font-medium text-[var(--text-2)] hover:text-[var(--text)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <RotateCw className="h-3 w-3" strokeWidth={1.6} />
+                <span>Resend code</span>
+              </button>
+            </div>
           </div>
         </form>
       )}

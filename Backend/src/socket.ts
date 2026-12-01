@@ -5,6 +5,7 @@ import jwt from "jsonwebtoken";
 import { and, eq } from "drizzle-orm";
 import { db } from "./db/db.js";
 import { issues, users, workspaceMembers } from "./db/schema.js";
+import { hasEnv, requireEnv } from "./utils/env.js";
 
 export interface SocketViewer {
   userId: string;
@@ -76,7 +77,7 @@ function removeSocketFromIssue(socketId: string, issueId: string): void {
 }
 
 export function initSocketServer(httpServer: HttpServer): Server {
-  const clientUrl = process.env.CLIENT_URL || "http://localhost:3000";
+  const clientUrl = requireEnv("APP_URL").replace(/\/+$/, "");
   const allowedOrigins = Array.from(
     new Set([
       clientUrl,
@@ -102,10 +103,10 @@ export function initSocketServer(httpServer: HttpServer): Server {
         return next(new Error("UNAUTHORIZED"));
       }
 
-      const secret = process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET;
-      if (!secret) {
+      if (!hasEnv("JWT_SECRET")) {
         return next(new Error("SERVER_MISCONFIGURED"));
       }
+      const secret = requireEnv("JWT_SECRET");
 
       const decoded = jwt.verify(token, secret, {
         algorithms: ["HS256"],

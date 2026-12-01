@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
+import { requireEnv } from "../utils/env.js";
 
 // 1. Immutable User Context Attached to Authenticated Requests
 export interface UserContext {
@@ -12,16 +13,8 @@ export interface AuthRequest extends Request {
   user?: UserContext;
 }
 
-// 2. Secret Resolution (Fail-fast validation)
-const getJwtSecret = (): string => {
-  const secret = process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET;
-  if (!secret) {
-    throw new Error(
-      "FATAL: JWT access secret is not configured in environment variables."
-    );
-  }
-  return secret;
-};
+// 2. Secret Resolution (Fail-fast validation, no fallback)
+const getJwtSecret = (): string => requireEnv("JWT_SECRET");
 
 /**
  * Authentication Middleware (requireAuth)

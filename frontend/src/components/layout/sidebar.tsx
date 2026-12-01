@@ -8,6 +8,10 @@ import { toast } from "sonner";
 import { authApi } from "@/features/auth/api/auth-api";
 import { useCreateTeam, useTeams } from "@/features/issues/hooks/use-issues";
 import { useNotifications } from "@/features/notifications/hooks/use-notifications";
+import {
+  DEFAULT_WORKSPACE_SETTINGS,
+  useWorkspaceSettings,
+} from "@/features/workspaces/hooks/use-workspace-settings";
 import { useActiveWorkspace, useAuthStore } from "@/store/useAuthStore";
 import { useModalStore } from "@/store/useModalStore";
 import {
@@ -68,6 +72,9 @@ export function Sidebar() {
     activeWorkspace?.id,
     isAuthenticated
   );
+  const { data: workspaceSettings = DEFAULT_WORKSPACE_SETTINGS } =
+    useWorkspaceSettings(activeWorkspace?.id, isAuthenticated);
+  const features = workspaceSettings.features;
   const unreadInboxCount = inboxData?.unreadCount ?? 0;
   const workspaceName = activeWorkspace?.name || user?.name || "Workspace";
   const workspaceMonogram =
@@ -342,47 +349,53 @@ export function Sidebar() {
         </Link>
 
         {/* Item: Reviews */}
-        <Link
-          href="/reviews"
-          className={`flex h-7 w-full items-center justify-between rounded-[var(--radius)] px-2 text-[13px] transition-colors duration-100 ease-out cursor-pointer ${
-            isReviewsActive
-              ? "bg-[rgba(255,255,255,0.06)] text-[var(--text)] font-medium"
-              : "text-[var(--text-3)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-2)]"
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            <GitPullRequest className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-            <span>Reviews</span>
-          </div>
-          {/* Subtle notification dot on reviews */}
-          <span className="h-1.5 w-1.5 rounded-full bg-[var(--text-4)]" />
-        </Link>
+        {features.reviews && (
+          <Link
+            href="/reviews"
+            className={`flex h-7 w-full items-center justify-between rounded-[var(--radius)] px-2 text-[13px] transition-colors duration-100 ease-out cursor-pointer ${
+              isReviewsActive
+                ? "bg-[rgba(255,255,255,0.06)] text-[var(--text)] font-medium"
+                : "text-[var(--text-3)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-2)]"
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <GitPullRequest className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+              <span>Reviews</span>
+            </div>
+            {/* Subtle notification dot on reviews */}
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--text-4)]" />
+          </Link>
+        )}
 
         {/* Item: Documents */}
-        <Link
-          href="/documents"
-          className={`flex h-7 w-full items-center gap-2 rounded-[var(--radius)] px-2 text-[13px] transition-colors duration-100 ease-out cursor-pointer ${
-            isDocumentsActive
-              ? "bg-[rgba(255,255,255,0.06)] text-[var(--text)] font-medium"
-              : "text-[var(--text-3)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-2)]"
-          }`}
-        >
-          <FileText className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-          <span>Documents</span>
-        </Link>
+        {features.documents && (
+          <Link
+            href="/documents"
+            className={`flex h-7 w-full items-center gap-2 rounded-[var(--radius)] px-2 text-[13px] transition-colors duration-100 ease-out cursor-pointer ${
+              isDocumentsActive
+                ? "bg-[rgba(255,255,255,0.06)] text-[var(--text)] font-medium"
+                : "text-[var(--text-3)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-2)]"
+            }`}
+          >
+            <FileText className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+            <span>Documents</span>
+          </Link>
+        )}
 
         {/* Item: Agent */}
-        <Link
-          href="/agent"
-          className={`flex h-7 w-full items-center gap-2 rounded-[var(--radius)] px-2 text-[13px] transition-colors duration-100 ease-out cursor-pointer ${
-            isAgentActive
-              ? "bg-[rgba(255,255,255,0.06)] text-[var(--text)] font-medium"
-              : "text-[var(--text-3)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-2)]"
-          }`}
-        >
-          <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--text-3)]" strokeWidth={1.5} />
-          <span>Agent</span>
-        </Link>
+        {features.agent && (
+          <Link
+            href="/agent"
+            className={`flex h-7 w-full items-center gap-2 rounded-[var(--radius)] px-2 text-[13px] transition-colors duration-100 ease-out cursor-pointer ${
+              isAgentActive
+                ? "bg-[rgba(255,255,255,0.06)] text-[var(--text)] font-medium"
+                : "text-[var(--text-3)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-2)]"
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--text-3)]" strokeWidth={1.5} />
+            <span>Agent</span>
+          </Link>
+        )}
 
         {/* Section: Workspace */}
         <div className="pt-4">
@@ -593,16 +606,18 @@ export function Sidebar() {
                         >
                           <span>Backlog</span>
                         </Link>
-                        <Link
-                          href={cyclesHref}
-                          className={`flex h-6 w-full items-center gap-2 rounded-[var(--radius)] px-2 text-[12px] transition-colors ${
-                            isCyclesActive
-                              ? "bg-[rgba(255,255,255,0.06)] text-[var(--text)] font-medium"
-                              : "text-[var(--text-3)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-2)]"
-                          }`}
-                        >
-                          <span>Cycles</span>
-                        </Link>
+                        {features.cycles && (
+                          <Link
+                            href={cyclesHref}
+                            className={`flex h-6 w-full items-center gap-2 rounded-[var(--radius)] px-2 text-[12px] transition-colors ${
+                              isCyclesActive
+                                ? "bg-[rgba(255,255,255,0.06)] text-[var(--text)] font-medium"
+                                : "text-[var(--text-3)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-2)]"
+                            }`}
+                          >
+                            <span>Cycles</span>
+                          </Link>
+                        )}
                         <Link
                           href={`/settings?tab=teams&team=${team.key}`}
                           className="flex h-6 w-full items-center gap-2 rounded-[var(--radius)] px-2 text-[12px] text-[var(--text-3)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-2)] transition-colors"

@@ -10,7 +10,7 @@ export default function AuthLayout({
     <div className="flex min-h-screen flex-col bg-[var(--bg)]">
       <Navbar />
       <main className="flex flex-1 items-center justify-center px-4 py-8">
-        <div className="w-full max-w-[340px]">{children}</div>
+        <div className="w-full max-w-[360px]">{children}</div>
       </main>
       <Footer />
     </div>

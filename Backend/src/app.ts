@@ -2,15 +2,16 @@ import express, { Express, Request, Response, NextFunction } from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import routes from "./routes/index.js";
+import { requireEnv } from "./utils/env.js";
 
 const app: Express = express();
 
-const CLIENT_URL = process.env.CLIENT_URL || "http://localhost:3000";
+const APP_URL = requireEnv("APP_URL").replace(/\/+$/, "");
 
 // --- Global Middlewares ---
 app.use(
   cors({
-    origin: CLIENT_URL,
+    origin: APP_URL,
     credentials: true, // Required for HttpOnly cookies
   })
 );

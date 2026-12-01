@@ -27,6 +27,7 @@ import {
   CircleDot,
   FolderKanban,
   GitPullRequest,
+  Link2,
   Loader2,
   Shield,
   SlidersHorizontal,
@@ -39,9 +40,17 @@ import {
 } from "lucide-react";
 import { TeamsSettingsSection } from "./teams-settings-section";
 import { GithubSettingsSection } from "./github-settings-section";
+import { ConnectedAccountsSection } from "./connected-accounts-section";
+import {
+  DEFAULT_WORKSPACE_SETTINGS,
+  useUpdateWorkspaceSettings,
+  useWorkspaceSettings,
+} from "../hooks/use-workspace-settings";
+import { WorkspaceSettings } from "../api/workspace-api";
 
 type SettingsSection =
   | "personal-profile"
+  | "personal-connected"
   | "personal-preferences"
   | "personal-notifications"
   | "issues-workflows"
@@ -89,37 +98,15 @@ export function SettingsView() {
   const [name, setName] = useState(user?.name || "");
   const [title, setTitle] = useState(user?.title || "");
   const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [isSavingPrefs, setIsSavingPrefs] = useState(false);
   const [isLoggingOutAll, setIsLoggingOutAll] = useState(false);
 
-  // Notification preferences (UI state)
-  const [notifPrefs, setNotifPrefs] = useState({
-    assignments: true,
-    mentions: true,
-    statusChanges: true,
-    comments: true,
-  });
-
-  // Issue defaults (UI state)
-  const [defaultIssueStatus, setDefaultIssueStatus] =
-    useState<IssueStatus>("BACKLOG");
-  const [autoAssignCreator, setAutoAssignCreator] = useState(false);
-
-  // Project defaults (UI state)
-  const [projectDefaults, setProjectDefaults] = useState({
-    requireLead: true,
-    autoCalculateProgress: true,
-    weeklyHealthReminders: false,
-  });
-
-  // Features toggles (UI state)
-  const [featureFlags, setFeatureFlags] = useState({
-    cycles: true,
-    triage: false,
-    subIssuesAndRelations: true,
-    documents: true,
-    reviews: true,
-    agent: true,
-  });
+  const notifPrefs = {
+    assignments: user?.preferences?.notifications?.assignments ?? true,
+    mentions: user?.preferences?.notifications?.mentions ?? true,
+    statusChanges: user?.preferences?.notifications?.statusChanges ?? true,
+    comments: user?.preferences?.notifications?.comments ?? true,
+  };
 
   // Workspace members & invites
   const [inviteEmail, setInviteEmail] = useState("");
@@ -162,6 +149,8 @@ export function SettingsView() {
       setActiveSection("projects-general");
     } else if (tab === "features") {
       setActiveSection("features-modules");
+    } else if (tab === "connected-accounts") {
+      setActiveSection("personal-connected");
     }
   }, []);
 
@@ -174,6 +163,46 @@ export function SettingsView() {
 
   const { activeWorkspace } = useActiveWorkspace();
   const isWorkspaceAdmin = activeWorkspace?.role === "ADMIN";
+  const { data: workspaceSettings = DEFAULT_WORKSPACE_SETTINGS } =
+    useWorkspaceSettings(activeWorkspace?.id, isAuthenticated);
+  const updateWorkspaceSettings = useUpdateWorkspaceSettings();
+
+  const defaultIssueStatus = workspaceSettings.issueDefaults.defaultStatus;
+  const autoAssignCreator = workspaceSettings.issueDefaults.autoAssignCreator;
+  const projectDefaults = workspaceSettings.projectDefaults;
+  const featureFlags = workspaceSettings.features;
+
+  const handleSaveUserPreference = async (
+    payload: Parameters<typeof authApi.updatePreferences>[0],
+    successMessage: string
+  ) => {
+    setIsSavingPrefs(true);
+    try {
+      const res = await authApi.updatePreferences(payload);
+      if (res.user) {
+        setUser(res.user);
+      }
+      toast.success(successMessage);
+    } catch {
+      toast.error("Failed to save preference");
+    } finally {
+      setIsSavingPrefs(false);
+    }
+  };
+
+  const handleSaveWorkspaceSettings = (
+    payload: {
+      issueDefaults?: Partial<WorkspaceSettings["issueDefaults"]>;
+      projectDefaults?: Partial<WorkspaceSettings["projectDefaults"]>;
+      features?: Partial<WorkspaceSettings["features"]>;
+    },
+    successMessage: string
+  ) => {
+    if (!isWorkspaceAdmin) return;
+    updateWorkspaceSettings.mutate(payload, {
+      onSuccess: () => toast.success(successMessage),
+    });
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -295,6 +324,12 @@ export function SettingsView() {
               onClick={() => setActiveSection("personal-profile")}
               icon={UserIcon}
               label="Profile & Security"
+            />
+            <SettingsNavItem
+              active={activeSection === "personal-connected"}
+              onClick={() => setActiveSection("personal-connected")}
+              icon={Link2}
+              label="Connected accounts"
             />
             <SettingsNavItem
               active={activeSection === "personal-preferences"}
@@ -470,6 +505,13 @@ export function SettingsView() {
             </>
           )}
 
+          {/* PERSONAL: CONNECTED ACCOUNTS */}
+          {activeSection === "personal-connected" && (
+            <ConnectedAccountsSection
+              onOpenWorkspaceGithub={() => setActiveSection("integrations")}
+            />
+          )}
+
           {/* PERSONAL: PREFERENCES */}
           {activeSection === "personal-preferences" && (
             <>
@@ -497,11 +539,15 @@ export function SettingsView() {
                       <button
                         key={mode}
                         type="button"
+                        disabled={isSavingPrefs}
                         onClick={() => {
                           setIssueViewMode(mode);
-                          toast.success(`Default view set to ${mode}`);
+                          void handleSaveUserPreference(
+                            { defaultIssueViewMode: mode },
+                            `Default view saved as ${mode}`
+                          );
                         }}
-                        className={`h-6 rounded-[4px] px-2.5 text-[12px] capitalize cursor-pointer ${
+                        className={`h-6 rounded-[4px] px-2.5 text-[12px] capitalize cursor-pointer disabled:opacity-50 ${
                           issueViewMode === mode
                             ? "bg-[rgba(255,255,255,0.08)] font-medium text-[var(--text)]"
                             : "text-[var(--text-4)] hover:text-[var(--text-2)]"
@@ -563,35 +609,48 @@ export function SettingsView() {
                   title="Issue assignments"
                   description="Notify me when an issue is assigned or reassigned to me."
                   checked={notifPrefs.assignments}
+                  disabled={isSavingPrefs}
                   onToggle={() =>
-                    setNotifPrefs((p) => ({ ...p, assignments: !p.assignments }))
+                    void handleSaveUserPreference(
+                      { notifications: { assignments: !notifPrefs.assignments } },
+                      "Notification preference saved"
+                    )
                   }
                 />
                 <ToggleRow
                   title="Mentions"
                   description="Notify me when someone @mentions me in an issue or document."
                   checked={notifPrefs.mentions}
+                  disabled={isSavingPrefs}
                   onToggle={() =>
-                    setNotifPrefs((p) => ({ ...p, mentions: !p.mentions }))
+                    void handleSaveUserPreference(
+                      { notifications: { mentions: !notifPrefs.mentions } },
+                      "Notification preference saved"
+                    )
                   }
                 />
                 <ToggleRow
                   title="Status changes"
                   description="Notify me when issues I created or follow change workflow state."
                   checked={notifPrefs.statusChanges}
+                  disabled={isSavingPrefs}
                   onToggle={() =>
-                    setNotifPrefs((p) => ({
-                      ...p,
-                      statusChanges: !p.statusChanges,
-                    }))
+                    void handleSaveUserPreference(
+                      { notifications: { statusChanges: !notifPrefs.statusChanges } },
+                      "Notification preference saved"
+                    )
                   }
                 />
                 <ToggleRow
                   title="Comments & replies"
                   description="Notify me on new replies in threads I participate in."
                   checked={notifPrefs.comments}
+                  disabled={isSavingPrefs}
                   onToggle={() =>
-                    setNotifPrefs((p) => ({ ...p, comments: !p.comments }))
+                    void handleSaveUserPreference(
+                      { notifications: { comments: !notifPrefs.comments } },
+                      "Notification preference saved"
+                    )
                   }
                 />
               </section>
@@ -684,11 +743,18 @@ export function SettingsView() {
                   </div>
                   <select
                     value={defaultIssueStatus}
+                    disabled={!isWorkspaceAdmin || updateWorkspaceSettings.isPending}
                     onChange={(e) => {
-                      setDefaultIssueStatus(e.target.value as IssueStatus);
-                      toast.success("Default issue status updated");
+                      handleSaveWorkspaceSettings(
+                        {
+                          issueDefaults: {
+                            defaultStatus: e.target.value as IssueStatus,
+                          },
+                        },
+                        "Default issue status saved"
+                      );
                     }}
-                    className="h-7 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2 text-[12px] text-[var(--text)]"
+                    className="h-7 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2 text-[12px] text-[var(--text)] disabled:opacity-50"
                   >
                     {STATUS_LIST.map((st) => (
                       <option key={st} value={st}>
@@ -716,7 +782,13 @@ export function SettingsView() {
                   title="Auto-assign creator"
                   description="Automatically assign new issues to the user who created them."
                   checked={autoAssignCreator}
-                  onToggle={() => setAutoAssignCreator((v) => !v)}
+                  disabled={!isWorkspaceAdmin || updateWorkspaceSettings.isPending}
+                  onToggle={() =>
+                    handleSaveWorkspaceSettings(
+                      { issueDefaults: { autoAssignCreator: !autoAssignCreator } },
+                      "Issue defaults saved"
+                    )
+                  }
                 />
               </section>
             </>
@@ -731,7 +803,7 @@ export function SettingsView() {
                 </h1>
                 <p className="mt-1 text-[12px] text-[var(--text-3)]">
                   Configure project health indicators, milestones, and progress
-                  tracking.
+                  tracking.{!isWorkspaceAdmin && " (Admin only)"}
                 </p>
               </div>
 
@@ -740,33 +812,44 @@ export function SettingsView() {
                   title="Require project lead"
                   description="Prompt for a lead engineer when creating a new project."
                   checked={projectDefaults.requireLead}
+                  disabled={!isWorkspaceAdmin || updateWorkspaceSettings.isPending}
                   onToggle={() =>
-                    setProjectDefaults((p) => ({
-                      ...p,
-                      requireLead: !p.requireLead,
-                    }))
+                    handleSaveWorkspaceSettings(
+                      { projectDefaults: { requireLead: !projectDefaults.requireLead } },
+                      "Project settings saved"
+                    )
                   }
                 />
                 <ToggleRow
                   title="Automated progress aggregation"
                   description="Calculate project completion % automatically from child issue statuses."
                   checked={projectDefaults.autoCalculateProgress}
+                  disabled={!isWorkspaceAdmin || updateWorkspaceSettings.isPending}
                   onToggle={() =>
-                    setProjectDefaults((p) => ({
-                      ...p,
-                      autoCalculateProgress: !p.autoCalculateProgress,
-                    }))
+                    handleSaveWorkspaceSettings(
+                      {
+                        projectDefaults: {
+                          autoCalculateProgress: !projectDefaults.autoCalculateProgress,
+                        },
+                      },
+                      "Project settings saved"
+                    )
                   }
                 />
                 <ToggleRow
                   title="Weekly health reminders"
                   description="Remind project leads to update project health status every Friday."
                   checked={projectDefaults.weeklyHealthReminders}
+                  disabled={!isWorkspaceAdmin || updateWorkspaceSettings.isPending}
                   onToggle={() =>
-                    setProjectDefaults((p) => ({
-                      ...p,
-                      weeklyHealthReminders: !p.weeklyHealthReminders,
-                    }))
+                    handleSaveWorkspaceSettings(
+                      {
+                        projectDefaults: {
+                          weeklyHealthReminders: !projectDefaults.weeklyHealthReminders,
+                        },
+                      },
+                      "Project settings saved"
+                    )
                   }
                 />
               </section>
@@ -810,51 +893,76 @@ export function SettingsView() {
                   title="Cycles (Sprints Engine)"
                   description="Automated 2-week execution sprints with burndown & rollover."
                   checked={featureFlags.cycles}
+                  disabled={!isWorkspaceAdmin || updateWorkspaceSettings.isPending}
                   onToggle={() =>
-                    setFeatureFlags((f) => ({ ...f, cycles: !f.cycles }))
+                    handleSaveWorkspaceSettings(
+                      { features: { cycles: !featureFlags.cycles } },
+                      "Workspace features saved"
+                    )
                   }
                 />
                 <ToggleRow
                   title="Triage Queue"
                   description="Route incoming issues into a Triage queue before entering Backlog."
                   checked={featureFlags.triage}
+                  disabled={!isWorkspaceAdmin || updateWorkspaceSettings.isPending}
                   onToggle={() =>
-                    setFeatureFlags((f) => ({ ...f, triage: !f.triage }))
+                    handleSaveWorkspaceSettings(
+                      { features: { triage: !featureFlags.triage } },
+                      "Workspace features saved"
+                    )
                   }
                 />
                 <ToggleRow
                   title="Sub-issues & Issue Relations"
                   description="Allow parent/child issue hierarchies and blocking/duplicate links."
                   checked={featureFlags.subIssuesAndRelations}
+                  disabled={!isWorkspaceAdmin || updateWorkspaceSettings.isPending}
                   onToggle={() =>
-                    setFeatureFlags((f) => ({
-                      ...f,
-                      subIssuesAndRelations: !f.subIssuesAndRelations,
-                    }))
+                    handleSaveWorkspaceSettings(
+                      {
+                        features: {
+                          subIssuesAndRelations: !featureFlags.subIssuesAndRelations,
+                        },
+                      },
+                      "Workspace features saved"
+                    )
                   }
                 />
                 <ToggleRow
                   title="Documents (Tiptap Rich Editor)"
                   description="Collaborative specs, slash commands (/), and debounced auto-save."
                   checked={featureFlags.documents}
+                  disabled={!isWorkspaceAdmin || updateWorkspaceSettings.isPending}
                   onToggle={() =>
-                    setFeatureFlags((f) => ({ ...f, documents: !f.documents }))
+                    handleSaveWorkspaceSettings(
+                      { features: { documents: !featureFlags.documents } },
+                      "Workspace features saved"
+                    )
                   }
                 />
                 <ToggleRow
                   title="Reviews (Code & PR Queue)"
                   description="Review pull requests alongside linked SprintSync issues."
                   checked={featureFlags.reviews}
+                  disabled={!isWorkspaceAdmin || updateWorkspaceSettings.isPending}
                   onToggle={() =>
-                    setFeatureFlags((f) => ({ ...f, reviews: !f.reviews }))
+                    handleSaveWorkspaceSettings(
+                      { features: { reviews: !featureFlags.reviews } },
+                      "Workspace features saved"
+                    )
                   }
                 />
                 <ToggleRow
                   title="SprintSync Agent"
                   description="AI assistant for scoping projects, searching backlog, and setup."
                   checked={featureFlags.agent}
+                  disabled={!isWorkspaceAdmin || updateWorkspaceSettings.isPending}
                   onToggle={() =>
-                    setFeatureFlags((f) => ({ ...f, agent: !f.agent }))
+                    handleSaveWorkspaceSettings(
+                      { features: { agent: !featureFlags.agent } },
+                      "Workspace features saved"
+                    )
                   }
                 />
               </section>
@@ -1077,11 +1185,13 @@ function ToggleRow({
   title,
   description,
   checked,
+  disabled = false,
   onToggle,
 }: {
   title: string;
   description: string;
   checked: boolean;
+  disabled?: boolean;
   onToggle: () => void;
 }) {
   return (
@@ -1097,8 +1207,9 @@ function ToggleRow({
         type="button"
         role="switch"
         aria-checked={checked}
+        disabled={disabled}
         onClick={onToggle}
-        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
           checked
             ? "bg-[var(--accent)]"
             : "bg-[var(--bg-elev)] border border-[var(--border-strong)]"

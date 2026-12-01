@@ -3,6 +3,8 @@
 import { useState, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useModalStore } from "@/store/useModalStore";
+import { useAuthStore } from "@/store/useAuthStore";
+import { useWorkspaceSettings } from "@/features/workspaces/hooks/use-workspace-settings";
 import {
   useCreateIssue,
   useLabels,
@@ -80,6 +82,11 @@ export function CreateIssueModal({ onIssueCreated }: CreateIssueModalProps) {
     defaultParentIdentifier,
   } = useModalStore();
 
+  const user = useAuthStore((s) => s.user);
+  const { data: workspaceSettings } = useWorkspaceSettings(
+    undefined,
+    isCreateIssueOpen
+  );
   const { data: teams = [] } = useTeams(undefined, isCreateIssueOpen);
   const { data: labels = [] } = useLabels(undefined, isCreateIssueOpen);
   const { data: members = [] } = useWorkspaceMembers(
@@ -122,9 +129,16 @@ export function CreateIssueModal({ onIssueCreated }: CreateIssueModalProps) {
 
   useEffect(() => {
     if (isCreateIssueOpen) {
-      setStatus(defaultStatus ?? "BACKLOG");
+      const configuredStatus =
+        workspaceSettings?.issueDefaults.defaultStatus ?? "BACKLOG";
+      const autoAssignee =
+        workspaceSettings?.issueDefaults.autoAssignCreator && user?.id
+          ? user.id
+          : null;
+
+      setStatus(defaultStatus ?? configuredStatus);
       setAssigneeId(
-        defaultAssigneeId !== undefined ? defaultAssigneeId : null
+        defaultAssigneeId !== undefined ? defaultAssigneeId : autoAssignee
       );
       setActivePicker(null);
 
@@ -144,7 +158,14 @@ export function CreateIssueModal({ onIssueCreated }: CreateIssueModalProps) {
       setActivePicker(null);
       setIsExpanded(false);
     }
-  }, [isCreateIssueOpen, defaultStatus, defaultAssigneeId]);
+  }, [
+    isCreateIssueOpen,
+    defaultStatus,
+    defaultAssigneeId,
+    workspaceSettings?.issueDefaults.defaultStatus,
+    workspaceSettings?.issueDefaults.autoAssignCreator,
+    user?.id,
+  ]);
 
   useEffect(() => {
     if (!activePicker) return;

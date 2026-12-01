@@ -5,6 +5,7 @@ import {
   LoginInput,
   RegisterInput,
   User,
+  UserPreferences,
 } from "@/types/auth.types";
 
 /**
@@ -26,7 +27,8 @@ export const authApi = {
   },
 
   requestOtp: (
-    email: string
+    email: string,
+    turnstileToken?: string
   ): Promise<{
     success: boolean;
     message: string;
@@ -35,7 +37,7 @@ export const authApi = {
   }> => {
     return apiClient(ENDPOINTS.AUTH.OTP_REQUEST, {
       method: "POST",
-      data: { email },
+      data: { email, ...(turnstileToken ? { turnstileToken } : {}) },
     });
   },
 
@@ -47,7 +49,8 @@ export const authApi = {
   },
 
   forgotPassword: (
-    email: string
+    email: string,
+    turnstileToken?: string
   ): Promise<{
     success: boolean;
     message: string;
@@ -56,7 +59,7 @@ export const authApi = {
   }> => {
     return apiClient(ENDPOINTS.AUTH.FORGOT_PASSWORD, {
       method: "POST",
-      data: { email },
+      data: { email, ...(turnstileToken ? { turnstileToken } : {}) },
     });
   },
 
@@ -92,6 +95,22 @@ export const authApi = {
   getMe: (): Promise<{ success: boolean; user: User }> => {
     return apiClient<{ success: boolean; user: User }>(ENDPOINTS.AUTH.ME, {
       method: "GET",
+    });
+  },
+
+  disconnectGoogle: (): Promise<AuthResponse> => {
+    return apiClient<AuthResponse>(ENDPOINTS.AUTH.DISCONNECT_GOOGLE, {
+      method: "DELETE",
+    });
+  },
+
+  updatePreferences: (input: {
+    defaultIssueViewMode?: UserPreferences["defaultIssueViewMode"];
+    notifications?: Partial<UserPreferences["notifications"]>;
+  }): Promise<AuthResponse> => {
+    return apiClient<AuthResponse>(ENDPOINTS.AUTH.PREFERENCES, {
+      method: "PATCH",
+      data: input,
     });
   },
 };

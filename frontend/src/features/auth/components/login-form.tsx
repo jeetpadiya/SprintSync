@@ -12,6 +12,10 @@ import { ApiError } from "@/lib/api-client";
 import { loginSchema, LoginFormData } from "@/lib/schemas/auth.schema";
 import { getPostAuthPath } from "@/lib/auth-routing";
 import { GoogleAuthButton } from "@/features/auth/components/google-auth-button";
+import {
+  isTurnstileEnabled,
+  TurnstileWidget,
+} from "@/features/auth/components/turnstile-widget";
 import { KeyRound, Layers, Loader2, Mail, RotateCw } from "lucide-react";
 
 type LoginMode = "password" | "otp";
@@ -34,6 +38,8 @@ export function LoginForm() {
   const [otpStep, setOtpStep] = useState<"email" | "code">("email");
   const [resendUntilMs, setResendUntilMs] = useState<number | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
 
   // If user is already authenticated, redirect intelligently based on setup state
   useEffect(() => {
@@ -75,15 +81,24 @@ export function LoginForm() {
   });
 
   const onPasswordSubmit = async (data: LoginFormData) => {
+    if (isTurnstileEnabled && !turnstileToken) {
+      toast.error("Please complete the verification check");
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      const response = await authApi.login(data);
+      const response = await authApi.login({
+        ...data,
+        ...(turnstileToken ? { turnstileToken } : {}),
+      });
       setUser(response.user);
       toast.success("Logged in", {
         description: response.user.email,
       });
       router.replace(getPostAuthPath(response.user));
     } catch (error) {
+      setTurnstileResetSignal((n) => n + 1);
       if (error instanceof ApiError) {
         toast.error(error.message);
         if (error.code === "GOOGLE_ACCOUNT_ONLY") {
@@ -107,18 +122,27 @@ export function LoginForm() {
       return;
     }
     if (secondsLeft > 0 || isSubmitting) return;
+    if (isTurnstileEnabled && !turnstileToken) {
+      toast.error("Please complete the verification check");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
-      const res = await authApi.requestOtp(normalizedEmail);
+      const res = await authApi.requestOtp(
+        normalizedEmail,
+        turnstileToken ?? undefined
+      );
       const cooldown = res.cooldownSeconds || 120;
       setResendUntilMs(Date.now() + cooldown * 1000);
       setOtpStep("code");
       setOtpCode("");
+      setTurnstileResetSignal((n) => n + 1);
       toast.success("Verification code sent", {
         description: `Check ${normalizedEmail} for your 6-digit code.`,
       });
     } catch (error) {
+      setTurnstileResetSignal((n) => n + 1);
       if (error instanceof ApiError) {
         toast.error(error.message);
         if (error.retryAfterSeconds && error.retryAfterSeconds > 0) {
@@ -169,6 +193,7 @@ export function LoginForm() {
       const typedEmail = getValues("email");
       if (typedEmail) setOtpEmail(typedEmail);
     }
+    setTurnstileResetSignal((n) => n + 1);
     setMode(nextMode);
   };
 
@@ -275,9 +300,14 @@ export function LoginForm() {
             )}
           </div>
 
+          <TurnstileWidget
+            resetSignal={turnstileResetSignal}
+            onTokenChange={setTurnstileToken}
+          />
+
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || (isTurnstileEnabled && !turnstileToken)}
             className="mt-1 flex h-8 w-full items-center justify-center rounded-[var(--radius)] bg-[var(--accent)] text-[13px] font-medium text-[var(--text)] transition-colors duration-100 ease-out hover:bg-[var(--accent-hover)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)] disabled:opacity-50 cursor-pointer"
           >
             {isSubmitting ? (
@@ -308,9 +338,18 @@ export function LoginForm() {
             </p>
           </div>
 
+          <TurnstileWidget
+            resetSignal={turnstileResetSignal}
+            onTokenChange={setTurnstileToken}
+          />
+
           <button
             type="submit"
-            disabled={isSubmitting || secondsLeft > 0}
+            disabled={
+              isSubmitting ||
+              secondsLeft > 0 ||
+              (isTurnstileEnabled && !turnstileToken)
+            }
             className="mt-1 flex h-8 w-full items-center justify-center rounded-[var(--radius)] bg-[var(--accent)] text-[13px] font-medium text-[var(--text)] transition-colors duration-100 ease-out hover:bg-[var(--accent-hover)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)] disabled:opacity-50 cursor-pointer"
           >
             {isSubmitting ? (
@@ -369,21 +408,33 @@ export function LoginForm() {
             )}
           </button>
 
-          <div className="flex items-center justify-between pt-1 text-[12px]">
-            <span className="text-[var(--text-4)]">
-              {secondsLeft > 0
-                ? `Resend available in ${formatCountdown(secondsLeft)}`
-                : "Didn't receive the code?"}
-            </span>
-            <button
-              type="button"
-              disabled={secondsLeft > 0 || isSubmitting}
-              onClick={() => void handleRequestOtp()}
-              className="inline-flex items-center gap-1 font-medium text-[var(--text-2)] hover:text-[var(--text)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-            >
-              <RotateCw className="h-3 w-3" strokeWidth={1.6} />
-              <span>Resend OTP</span>
-            </button>
+          <div className="space-y-2.5 pt-1">
+            {secondsLeft === 0 && isTurnstileEnabled && (
+              <TurnstileWidget
+                resetSignal={turnstileResetSignal}
+                onTokenChange={setTurnstileToken}
+              />
+            )}
+            <div className="flex items-center justify-between text-[12px]">
+              <span className="text-[var(--text-4)]">
+                {secondsLeft > 0
+                  ? `Resend available in ${formatCountdown(secondsLeft)}`
+                  : "Didn't receive the code?"}
+              </span>
+              <button
+                type="button"
+                disabled={
+                  secondsLeft > 0 ||
+                  isSubmitting ||
+                  (isTurnstileEnabled && !turnstileToken)
+                }
+                onClick={() => void handleRequestOtp()}
+                className="inline-flex items-center gap-1 font-medium text-[var(--text-2)] hover:text-[var(--text)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <RotateCw className="h-3 w-3" strokeWidth={1.6} />
+                <span>Resend OTP</span>
+              </button>
+            </div>
           </div>
         </form>
       )}

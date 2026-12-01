@@ -11,6 +11,7 @@ import {
 import { recordIssueActivities } from "../controllers/commentController.js";
 import { emitWorkspaceEvent } from "../socket.js";
 import { createNotifications } from "./notificationService.js";
+import { hasEnv, requireEnv } from "../utils/env.js";
 
 export interface GithubAppConfig {
   configured: boolean;
@@ -24,27 +25,42 @@ export interface GithubAppConfig {
 }
 
 export function getGithubAppConfig(): GithubAppConfig {
-  const appId = (process.env.GITHUB_APP_ID || "").trim();
-  const appSlug = (process.env.GITHUB_APP_SLUG || "").trim();
-  const clientId = (process.env.GITHUB_CLIENT_ID || "").trim();
-  const clientSecret = (process.env.GITHUB_CLIENT_SECRET || "").trim();
-  const rawPrivateKey = process.env.GITHUB_PRIVATE_KEY || "";
+  const configured =
+    hasEnv("GITHUB_APP_ID") &&
+    hasEnv("GITHUB_APP_SLUG") &&
+    hasEnv("GITHUB_CLIENT_ID") &&
+    hasEnv("GITHUB_CLIENT_SECRET") &&
+    hasEnv("GITHUB_PRIVATE_KEY");
+
+  const appUrl = requireEnv("APP_URL").replace(/\/+$/, "");
+
+  if (!configured) {
+    return {
+      configured: false,
+      appId: "",
+      appSlug: "",
+      clientId: "",
+      clientSecret: "",
+      privateKey: "",
+      webhookSecret: "",
+      appUrl,
+    };
+  }
+
+  const appId = requireEnv("GITHUB_APP_ID");
+  const appSlug = requireEnv("GITHUB_APP_SLUG");
+  const clientId = requireEnv("GITHUB_CLIENT_ID");
+  const clientSecret = requireEnv("GITHUB_CLIENT_SECRET");
+  const rawPrivateKey = requireEnv("GITHUB_PRIVATE_KEY");
   const privateKey = rawPrivateKey.includes("\\n")
     ? rawPrivateKey.replace(/\\n/g, "\n").trim()
-    : rawPrivateKey.trim();
-  const webhookSecret = (process.env.GITHUB_WEBHOOK_SECRET || "").trim();
-  const appUrl = (
-    process.env.APP_URL ||
-    process.env.CLIENT_URL ||
-    "http://localhost:3000"
-  ).replace(/\/+$/, "");
-
-  const configured = Boolean(
-    appId && appSlug && clientId && clientSecret && privateKey
-  );
+    : rawPrivateKey;
+  const webhookSecret = hasEnv("GITHUB_WEBHOOK_SECRET")
+    ? requireEnv("GITHUB_WEBHOOK_SECRET")
+    : "";
 
   return {
-    configured,
+    configured: true,
     appId,
     appSlug,
     clientId,
@@ -56,11 +72,7 @@ export function getGithubAppConfig(): GithubAppConfig {
 }
 
 function getStateSecret(): string {
-  const secret = process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET;
-  if (!secret) {
-    throw new Error("JWT secret is not configured");
-  }
-  return secret;
+  return requireEnv("JWT_SECRET");
 }
 
 export interface GithubOAuthState {

@@ -1,6 +1,33 @@
 import { apiClient } from "@/lib/api-client";
 import { ENDPOINTS } from "@/lib/endpoints";
-import { WorkspaceMember, WorkspaceRole } from "@/types/issue.types";
+import { IssueStatus, WorkspaceMember, WorkspaceRole } from "@/types/issue.types";
+
+export interface WorkspaceSettings {
+  issueDefaults: {
+    defaultStatus: IssueStatus;
+    autoAssignCreator: boolean;
+  };
+  projectDefaults: {
+    requireLead: boolean;
+    autoCalculateProgress: boolean;
+    weeklyHealthReminders: boolean;
+  };
+  features: {
+    cycles: boolean;
+    triage: boolean;
+    subIssuesAndRelations: boolean;
+    documents: boolean;
+    reviews: boolean;
+    agent: boolean;
+  };
+}
+
+export interface UpdateWorkspaceSettingsInput {
+  workspaceId?: string;
+  issueDefaults?: Partial<WorkspaceSettings["issueDefaults"]>;
+  projectDefaults?: Partial<WorkspaceSettings["projectDefaults"]>;
+  features?: Partial<WorkspaceSettings["features"]>;
+}
 
 export interface CreateWorkspaceInput {
   name: string;
@@ -63,5 +90,28 @@ export const workspaceApi = {
     return apiClient<{ success: boolean; message: string }>(url, {
       method: "DELETE",
     });
+  },
+
+  getSettings: (
+    workspaceId?: string
+  ): Promise<{ success: boolean; settings: WorkspaceSettings }> => {
+    const url = workspaceId
+      ? `${ENDPOINTS.WORKSPACES.SETTINGS}?workspaceId=${workspaceId}`
+      : ENDPOINTS.WORKSPACES.SETTINGS;
+    return apiClient<{ success: boolean; settings: WorkspaceSettings }>(url, {
+      method: "GET",
+    });
+  },
+
+  updateSettings: (
+    input: UpdateWorkspaceSettingsInput
+  ): Promise<{ success: boolean; settings: WorkspaceSettings }> => {
+    return apiClient<{ success: boolean; settings: WorkspaceSettings }>(
+      ENDPOINTS.WORKSPACES.SETTINGS,
+      {
+        method: "PATCH",
+        data: input,
+      }
+    );
   },
 };
